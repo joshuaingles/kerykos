@@ -78,6 +78,9 @@ export default function PairingScreen() {
         return;
       }
 
+      // Store key before authed probe — GatewayAPI reads from AuthService
+      await AuthService.storeKey(gatewayId, apiKey);
+
       // Step 2: authed credential probe (KR-1, KR-3)
       setBusy('verifying');
       try {
@@ -100,9 +103,6 @@ export default function PairingScreen() {
           if (compat.action === 'warn' && compat.message) {
             setVersionWarning(compat.message);
           }
-
-      // Success: store key (NFR-1), register gateway, navigate via navigator switch
-      await AuthService.storeKey(gatewayId, apiKey);
 
       const gateway: Gateway = {
         id: gatewayId,
