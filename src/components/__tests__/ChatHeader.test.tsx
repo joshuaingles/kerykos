@@ -11,10 +11,12 @@ import type { ModelPricing } from '@/services/types';
 
 type Screen = Awaited<ReturnType<typeof renderThemeProvider>>;
 
+const GW = 'gw1';
+
 describe('§3.6 ChatHeader / LiveChatHeader', () => {
   const seedSession = (overrides = {}) => {
     const row = deriveSessionRow(makeSession(overrides));
-    useSessionsStore.setState({ sessions: new Map([[row.id, row]]) });
+    useSessionsStore.setState({ sessions: new Map([[GW, new Map([[row.id, row]])]]) });
     return row;
   };
 
@@ -42,7 +44,7 @@ describe('§3.6 ChatHeader / LiveChatHeader', () => {
     seedSession({ estimated_cost_usd: 0, actual_cost_usd: null });
     useAnalyticsStore.getState().setPricingCache([pricing]);
 
-    const screen: Screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" />);
+    const screen: Screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" gatewayId="gw1" />);
 
     expect(screen.getByText('Test Session')).toBeTruthy();
     expect(screen.getByText('claude-sonnet-4')).toBeTruthy();
@@ -50,7 +52,7 @@ describe('§3.6 ChatHeader / LiveChatHeader', () => {
   });
 
   it('unknown session → fallback "Chat · — · —" (§3.6 test 2)', async () => {
-    const screen = await renderThemeProvider(<LiveChatHeader sessionId="nope" />);
+    const screen = await renderThemeProvider(<LiveChatHeader sessionId="nope" gatewayId="gw1" />);
 
     expect(screen.getByText('Chat')).toBeTruthy();
     expect(screen.getAllByText('—')).toHaveLength(2);
@@ -59,7 +61,7 @@ describe('§3.6 ChatHeader / LiveChatHeader', () => {
   it('isUnknown gate — session exists, cost unknown (0 + no pricing) → "—" not "$0.0000"', async () => {
     seedSession({ estimated_cost_usd: 0, actual_cost_usd: null }); // pricing cache stays empty
 
-    const screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" />);
+    const screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" gatewayId="gw1" />);
 
     expect(screen.getByText('Test Session')).toBeTruthy();
     expect(screen.getByText('—')).toBeTruthy();
@@ -69,7 +71,7 @@ describe('§3.6 ChatHeader / LiveChatHeader', () => {
   it('known actual cost renders 4dp', async () => {
     seedSession({ estimated_cost_usd: 0, actual_cost_usd: 0.25 });
 
-    const screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" />);
+    const screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" gatewayId="gw1" />);
 
     expect(screen.getByText('$0.2500')).toBeTruthy();
     expect(lightBase.success).toBeDefined(); // trivial guard for import hygiene
@@ -78,7 +80,7 @@ describe('§3.6 ChatHeader / LiveChatHeader', () => {
   it('render fallback for known-session — plain ChatHeader pieces present', async () => {
     seedSession();
 
-    const screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" />);
+    const screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" gatewayId="gw1" />);
 
     expect(screen.getByText('Test Session')).toBeTruthy();
     expect(screen.getAllByText('·')).toHaveLength(2); // separators

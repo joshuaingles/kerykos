@@ -143,12 +143,13 @@ export class GatewayAPI {
     return this.request<SessionListResponse>(`/api/sessions?${params}`);
   }
 
-  /** Create session (KR-7). */
+  /** Create session (KR-7). Single-session responses are WRAPPED (wire-verified): */
   async createSession(title?: string): Promise<SessionResponse> {
-    return this.request<SessionResponse>('/api/sessions', {
+    const resp = await this.request<{ object: string; session: SessionResponse }>('/api/sessions', {
       method: 'POST',
       body: JSON.stringify({ title }),
     });
+    return resp.session;
   }
 
   /** Rename session (KR-7). */
@@ -166,16 +167,44 @@ export class GatewayAPI {
     });
   }
 
-  /** Fork session (KR-7). */
+  /** Fork session (KR-7). Wrapped single-session response — unwrap like create/get. */
   async forkSession(sessionId: string): Promise<SessionResponse> {
-    return this.request<SessionResponse>(`/api/sessions/${sessionId}/fork`, {
-      method: 'POST',
-    });
+    const resp = await this.request<{ object: string; session: SessionResponse }>(
+      `/api/sessions/${sessionId}/fork`,
+      { method: 'POST' },
+    );
+    return resp.session;
   }
 
-  /** Get session details. */
+  /** Get session details. Single get is WRAPPED (wire-verified) — unwrap. */
   async getSession(sessionId: string): Promise<SessionResponse> {
-    return this.request<SessionResponse>(`/api/sessions/${sessionId}`);
+    const resp = await this.request<{ object: string; session: SessionResponse }>(
+      `/api/sessions/${sessionId}`,
+    );
+    return resp.session;
+  }
+
+  /**
+   * Pin/unpin a session (PR-3). Wire-verified route:
+   * PATCH /api/sessions/{id} with {pinned: bool} — returns the wrapped
+   * {object, session} shape like every other single-session mutation.
+   * Normalizes to a bare row.
+   */
+  async pinSession(sessionId: string, pinned: boolean): Promise<SessionResponse> {
+    const resp = await this.request<{ object: string; session: SessionResponse }>(
+      `/api/sessions/${sessionId}`,
+      { method: 'PATCH', body: JSON.stringify({ pinned }) },
+    );
+    return resp.session;
+  }
+
+  /**
+   * GET /api/jobs — Scheduled Jobs (Phase 2b, read-only v1).
+   * Job create failures use a plain {error: string} body (NOT the OpenAI-style
+   * envelope) — parse defensively at call sites if create lands later.
+   */
+  async listJobs(): Promise<JobsListResponse> {
+    return this.request<JobsListResponse>('/api/jobs');
   }
 
   /** Get session transcript (KR-18, Phase 3 uses for offline cache). */
@@ -354,6 +383,59 @@ export interface SessionListResponse {
   has_more: boolean;
 }
 
+// === Scheduled Jobs (Phase 2b — read-only v1, wire-verified v0.21.5) ===
+
+export interface JobSchedule {
+  kind: string;      // "cron" observed; other kinds (interval?) unverified
+  expr: string;      // cron expression
+  display: string;   // human-readable echo of expr
+}
+
+export interface JobRecord {
+  id: string;
+  name: string;
+  prompt: string;
+  skills: string[];
+  skill: string | null;
+  model: string | null;
+  provider: string | null;
+  base_url: string | null;
+  script: string | null;
+  no_agent: boolean;
+  context_from: string | null;
+  schedule: JobSchedule;
+  schedule_display: string;
+  repeat: { times: number | null; completed: number };
+  enabled: boolean;
+  state: string;                 // "scheduled" observed
+  paused_at: string | null;
+  paused_reason: string | null;
+  created_at: string;            // ISO with tz offset
+  next_run_at: string | null;    // ISO — display field for the UI
+  last_run_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
+  last_delivery_error: string | null;
+  last_failure: string | null;
+  failure_streak: number;
+  deliver: string;               // "local" observed
+  origin: {
+    platform: string;
+    chat_id: string;
+    source_ip: string;
+    peer_ip: string;
+    user_agent: string;
+  };
+  enabled_toolsets: string[] | null;
+  workdir: string | null;
+  latest_execution: unknown | null;
+}
+
+/** GET /api/jobs response (wire-verified). */
+export interface JobsListResponse {
+  jobs: JobRecord[];
+}
+
 export interface SessionMessage {
   role: 'user' | 'assistant' | 'system' | 'tool';
   content: string;
@@ -416,4 +498,23 @@ export class GatewayError extends Error {
   constructor(public status: number, public body: string) {
     super(`Gateway error ${status}: ${body}`);
   }
+}
+
+/**
+ * Defensively extract a human message from an error body (wire-verified:
+ * some routes — jobs create in particular — 400 with a plain
+ * {error: "failed to find next date"}, NOT the OpenAI-style
+ * {error: {message, ...}} envelope other endpoints use).
+ */
+export function extractErrorMessage(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown };
+    if (typeof parsed.error === 'string') return parsed.error;
+    if (typeof parsed.message === 'string') return parsed.message;
+    const nested = parsed.error as { message?: unknown } | null;
+    if (nested && typeof nested.message === 'string') return nested.message;
+  } catch {
+    // fall through: non-JSON body
+  }
+  return body;
 }

@@ -64,7 +64,12 @@ export function RootNavigator() {
               component={ChatScreen}
               options={({ route }) => ({
                 // Phase 5 §5.5: per-session cost in the chat header (KR-19)
-                headerTitle: () => <LiveChatHeader sessionId={(route.params as { sessionId: string }).sessionId} />,
+                headerTitle: () => (
+                  <LiveChatHeader
+                    sessionId={(route.params as { sessionId: string }).sessionId}
+                    gatewayId={(route.params as { gatewayId: string }).gatewayId}
+                  />
+                ),
               })}
             />
             <Stack.Screen

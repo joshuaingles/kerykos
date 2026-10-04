@@ -30,8 +30,8 @@ export default function ChatHeader({ title, model, cost }: ChatHeaderProps) {
  * Reads the session row from the sessions store and pricing from the
  * analytics store's pricingCache; computes display cost with enrichment.
  */
-export function LiveChatHeader({ sessionId }: { sessionId: string }) {
-  const session = useSessionsStore(s => s.getSessionById(sessionId));
+export function LiveChatHeader({ sessionId, gatewayId }: { sessionId: string; gatewayId: string }) {
+  const session = useSessionsStore(s => s.getSessionById(gatewayId, sessionId));
   const pricing = useAnalyticsStore(s => s.getModelPricing(session?.model));
 
   if (!session) {

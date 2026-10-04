@@ -2,12 +2,17 @@ import { create } from 'zustand';
 
 export interface Gateway {
   id: string;
-  label: string;
-  base_url: string;
-  profile_path?: string;
+  label: string;                 // display name, user-editable
+  base_url: string;              // e.g. "http://192.168.1.67:8642" or "http://192.168.1.67:8642/p/finance"
+  profile: string | null;        // null = default profile; "finance" = named prefix
   key_ref: string;  // Keychain alias, not the actual key
   added_at: number;
   last_connected_at: number | null;
+}
+
+/** PR-1 fallback: prefer the default profile's record, else first-added. */
+function preferredDefault(gateways: Gateway[]): string | null {
+  return gateways.find(g => g.profile === null)?.id ?? gateways[0]?.id ?? null;
 }
 
 interface GatewayStore {
@@ -18,18 +23,34 @@ interface GatewayStore {
   setActive: (id: string) => void;
 }
 
-export const useGatewayStore = create<GatewayStore>((set) => ({
+export const useGatewayStore = create<GatewayStore & { activeGatewayIsExplicit: boolean }>((set) => ({
   gateways: [],
   activeGatewayId: null,
-  addGateway: (gw) => set((s) => ({
-    gateways: [...s.gateways, gw],
-    activeGatewayId: s.activeGatewayId ?? gw.id, // auto-select first
-  })),
-  removeGateway: (id) => set((s) => ({
-    gateways: s.gateways.filter(g => g.id !== id),
-    activeGatewayId: s.activeGatewayId === id
-      ? (s.gateways[0]?.id ?? null)
-      : s.activeGatewayId,
-  })),
-  setActive: (id) => set({ activeGatewayId: id }),
+  // Internal: auto-assigned actives may be re-chosen by a later add so the
+  // default-profile record wins when choosing the initial active among
+  // multiple adds in one session (PR-1); explicit user picks never move.
+  activeGatewayIsExplicit: false,
+  addGateway: (gw) => set((s) => {
+    const gateways = [...s.gateways, gw];
+    if (s.activeGatewayId !== null && s.activeGatewayIsExplicit) {
+      return { gateways };
+    }
+    return {
+      gateways,
+      activeGatewayId: preferredDefault(gateways),
+      activeGatewayIsExplicit: false,
+    };
+  }),
+  removeGateway: (id) => set((s) => {
+    const gateways = s.gateways.filter(g => g.id !== id);
+    if (s.activeGatewayId === id) {
+      return {
+        gateways,
+        activeGatewayId: preferredDefault(gateways),
+        activeGatewayIsExplicit: false,
+      };
+    }
+    return { gateways };
+  }),
+  setActive: (id) => set({ activeGatewayId: id, activeGatewayIsExplicit: true }),
 }));

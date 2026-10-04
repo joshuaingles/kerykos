@@ -55,63 +55,150 @@ export const SOURCE_BADGES: Record<string, string> = {
   telegram: '✈️ Telegram',
 };
 
+// === Phase 2b — rail grouping (PR-4) ===
+
+/** Sources that stay in the MAIN Sessions list (not platform sections). */
+export const NON_SESSION_SOURCES = new Set([
+  'api_server', 'desktop', 'dashboard', 'cli',
+]);
+
+/**
+ * Platform sources that get their OWN collapsible section. Extends
+ * SOURCE_BADGES — the badge map doubles as the known-platform registry.
+ */
+export const KNOWN_PLATFORM_SOURCES = new Set([
+  'telegram', 'discord', 'slack', 'signal', 'whatsapp', 'email',
+  'matrix', 'imessage', 'sms', 'teams', 'line',
+]);
+
+// Badge labels for platforms without one yet (badge map = known-platform registry).
+SOURCE_BADGES['discord'] = '💬 Discord';
+SOURCE_BADGES['slack'] = '💬 Slack';
+SOURCE_BADGES['signal'] = '🔒 Signal';
+SOURCE_BADGES['whatsapp'] = '🟢 WhatsApp';
+SOURCE_BADGES['email'] = '📧 Email';
+SOURCE_BADGES['matrix'] = '🔗 Matrix';
+SOURCE_BADGES['imessage'] = '💬 iMessage';
+SOURCE_BADGES['sms'] = '💬 SMS';
+SOURCE_BADGES['teams'] = '💬 Teams';
+SOURCE_BADGES['line'] = '💬 LINE';
+
+export interface MessagingGroup {
+  source: string;
+  label: string;
+  rows: SessionRow[];
+}
+
+/**
+ * PR-4 local derivation over the already-synced store: pinned → Pinned only;
+ * NON_SESSION_SOURCES and unknown/missing sources stay in Sessions; every
+ * other known/badged source becomes its own group, most-recent-group first.
+ */
+export function deriveMessagingGroups(sessions: SessionRow[]): MessagingGroup[] {
+  const bySource = new Map<string, SessionRow[]>();
+  for (const row of sessions) {
+    // Main-list sources and unknown/missing sources stay in "Sessions".
+    if (NON_SESSION_SOURCES.has(row.source) || !row.source) continue;
+    if (SOURCE_BADGES[row.source] === undefined && !KNOWN_PLATFORM_SOURCES.has(row.source)) continue;
+    if (row.pinned) continue;                            // pinned → Pinned only
+    bySource.set(row.source, [...(bySource.get(row.source) ?? []), row]);
+  }
+  return [...bySource.entries()]
+    .map(([source, rows]) => ({
+      source,
+      label: SOURCE_BADGES[source] ?? source,
+      rows: rows.sort((a, b) => b.last_active - a.last_active),
+    }))
+    .sort((a, b) => (b.rows[0]?.last_active ?? 0) - (a.rows[0]?.last_active ?? 0));
+}
+
+/**
+ * Sessions store — Phase 2b per-gateway scoping (PR-2). Nested
+ * Map<gatewayId, Map<sessionId, SessionRow>> keyed at CALL time, not
+ * swapped on profile switch (single store instance, scoped selectors).
+ * The sync watermark rides the same nested structure (per gateway).
+ */
 interface SessionsState {
-  sessions: Map<string, SessionRow>;
+  sessions: Map<string, Map<string, SessionRow>>;
+  lastSyncWatermark: Map<string, number>;
   loading: boolean;
   error: string | null;
-  lastSyncWatermark: number;
   showArchived: boolean;  // KR-9: archived hidden by default
 
-  // Actions
-  upsertSessions: (sessions: SessionResponse[]) => void;
-  removeSession: (id: string) => void;
+  // Actions (gatewayId-scoped)
+  upsertSessions: (gatewayId: string, sessions: SessionResponse[]) => void;
+  removeSession: (gatewayId: string, id: string) => void;
+  wipeGateway: (gatewayId: string) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
   setShowArchived: (show: boolean) => void;
-  updateWatermark: (timestamp: number) => void;
+  updateWatermark: (gatewayId: string, timestamp: number) => void;
 
-  // Derived (selectors)
-  getVisibleSessions: () => SessionRow[];
-  getSessionById: (id: string) => SessionRow | undefined;
+  // Derived (selectors — gatewayId explicitly scoped)
+  getVisibleSessions: (gatewayId: string) => SessionRow[];
+  getSessionById: (gatewayId: string, id: string) => SessionRow | undefined;
 }
 
 export const useSessionsStore = create<SessionsState>((set, get) => ({
-  sessions: new Map<string, SessionRow>(),
+  sessions: new Map<string, Map<string, SessionRow>>(),
+  lastSyncWatermark: new Map<string, number>(),
   loading: false,
   error: null,
-  lastSyncWatermark: 0,
   showArchived: false,
 
-  upsertSessions: (sessions) => set((state) => {
-    const next = new Map(state.sessions);
+  upsertSessions: (gatewayId, sessions) => set((state) => {
+    const prev = state.sessions.get(gatewayId) ?? new Map<string, SessionRow>();
+    const next = new Map(prev);
     const now = Date.now() / 1000;
     for (const s of sessions) {
-      const prev = next.get(s.id);
+      const existing = next.get(s.id);
       // Last-write-wins: only newer last_active replaces an existing row.
-      if (prev && prev.last_active > s.last_active) continue;
+      if (existing && existing.last_active > s.last_active) continue;
       next.set(s.id, deriveSessionRow(s, now));
     }
-    return { sessions: next };
+    const outer = new Map(state.sessions);
+    outer.set(gatewayId, next);
+    return { sessions: outer };
   }),
 
-  removeSession: (id) => set((state) => {
-    const next = new Map(state.sessions);
+  removeSession: (gatewayId, id) => set((state) => {
+    const scope = state.sessions.get(gatewayId);
+    if (!scope || !scope.has(id)) return state;
+    const next = new Map(scope);
     next.delete(id);
-    return { sessions: next };
+    const outer = new Map(state.sessions);
+    outer.set(gatewayId, next);
+    return { sessions: outer };
+  }),
+
+  // PR-2: switching profiles wipes the store slice (rows + watermark) so the
+  // re-sync against the new prefix starts clean — no cross-profile bleed.
+  wipeGateway: (gatewayId) => set((state) => {
+    const outerRows = new Map(state.sessions);
+    const outerWatermark = new Map(state.lastSyncWatermark);
+    outerRows.delete(gatewayId);
+    outerWatermark.delete(gatewayId);
+    return { sessions: outerRows, lastSyncWatermark: outerWatermark };
   }),
 
   setLoading: (loading) => set({ loading }),
   setError: (error) => set({ error }),
   setShowArchived: (show) => set({ showArchived: show }),
-  updateWatermark: (timestamp) => set({
-    // Never move the watermark backwards.
-    lastSyncWatermark: Math.max(timestamp, get().lastSyncWatermark),
+
+  updateWatermark: (gatewayId, timestamp) => set((state) => {
+    // Never move a gateway's watermark backwards.
+    const current = state.lastSyncWatermark.get(gatewayId) ?? 0;
+    if (timestamp <= current) return state;
+    const outer = new Map(state.lastSyncWatermark);
+    outer.set(gatewayId, timestamp);
+    return { lastSyncWatermark: outer };
   }),
 
   // KR-9: archived hidden by default (toggle to show), pinned surface at top.
-  getVisibleSessions: () => {
+  getVisibleSessions: (gatewayId) => {
     const state = get();
-    const sessions = Array.from(state.sessions.values());
+    const rows = state.sessions.get(gatewayId)?.values() ?? [];
+    const sessions = Array.from(rows) as SessionRow[];
 
     const filtered = state.showArchived
       ? sessions
@@ -127,5 +214,5 @@ export const useSessionsStore = create<SessionsState>((set, get) => ({
     return [...pinned, ...unpinned];
   },
 
-  getSessionById: (id) => get().sessions.get(id),
+  getSessionById: (gatewayId, id) => get().sessions.get(gatewayId)?.get(id),
 }));

@@ -1,34 +1,94 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useGatewayStore } from '@/store/gateway';
-import { useSessionsStore } from '@/store/sessions';
-import type { SessionRow as SessionRowType } from '@/store/sessions';
+import {
+  useSessionsStore,
+  SOURCE_BADGES,
+  NON_SESSION_SOURCES,
+  KNOWN_PLATFORM_SOURCES,
+  deriveMessagingGroups,
+  type SessionRow as SessionRowType,
+} from '@/store/sessions';
 import { SessionSyncEngine } from '@/services/session-sync';
+import type { JobRecord } from '@/services/gateway-api';
 import { useSessionActions } from '@/hooks/useSessionActions';
 import { useForegroundSync } from '@/hooks/useForegroundSync';
+import {
+  getPinOrder,
+  prependPinOrder,
+  movePinOrder,
+  removeFromPinOrder,
+  orderPinnedRows,
+  getMessagingOpen,
+  setMessagingOpen,
+} from '@/services/pin-order';
+import { formatNextRunAt, jobMetaLine } from '@/services/job-format';
 import { SessionRow } from '@/components/SessionRow';
 import { useGatewayAPISafe } from './composition';
 import type { RootStackParamList } from './navigation';
 
 type SessionsNav = NativeStackNavigationProp<RootStackParamList>;
 
+const SEARCH_DEBOUNCE_MS = 200;   // PR-6
+const GROUP_PREVIEW_ROWS = 3;    // PR-4: show 3, disclose the rest
+
+// FlashList item shapes for the four rail sections.
+type RailItem =
+  | { key: string; type: 'header'; title: string }
+  | { key: string; type: 'session'; session: SessionRowType }
+  | { key: string; type: 'groupHeader'; group: string; label: string; open: boolean; total: number }
+  | { key: string; type: 'more'; group: string; count: number }
+  | { key: string; type: 'job'; job: JobRecord };
+
+function jobItemKey(job: JobRecord): string {
+  return `job-${job.id}`;
+}
+
 export default function SessionsScreen() {
   const { tokens } = useTheme();
   const navigation = useNavigation<SessionsNav>();
   const activeGatewayId = useGatewayStore((s) => s.activeGatewayId);
+  const gateways = useGatewayStore((s) => s.gateways);
+  const setActive = useGatewayStore((s) => s.setActive);
   const { loading, error, showArchived, setShowArchived, getVisibleSessions, upsertSessions, setLoading, setError, updateWatermark, lastSyncWatermark } =
     useSessionsStore();
 
   // Composition root is the only GatewayAPI source (NFR-6, audit W2).
   const api = useGatewayAPISafe(activeGatewayId);
 
-  const [initialSyncDone, setInitialSyncDone] = useState(false);
-  const sessions = getVisibleSessions();
+  // Full sync once per app-session per gateway; ref (not state) so a gateway
+  // switch triggers re-full-sync without stale-closure ambiguity.
+  const syncedGateways = useRef<Set<string>>(new Set());
+  const [searchInput, setSearchInput] = useState('');
+  const [query, setQuery] = useState('');
+  const [jobs, setJobs] = useState<JobRecord[]>([]);
+  const [jobsError, setJobsError] = useState<string | null>(null);
+  // Collapsible messaging-group open state, seeded from MMKV per gateway.
+  const [messagingOpen, setMessagingOpenState] = useState<Record<string, boolean>>(() => activeGatewayId ? getMessagingOpen(activeGatewayId) : {});
+  // Hand-picked pin order (MMKV persisted, per gateway).
+  const [pinOrder, setPinOrderState] = useState<string[]>(() => activeGatewayId ? getPinOrder(activeGatewayId) : []);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // PR-6: 200ms debounced client-side filter input.
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => setQuery(searchInput.trim()), SEARCH_DEBOUNCE_MS);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [searchInput]);
+
+  const trimmedQuery = query;
+  const scopedSessions = useMemo(
+    () => (activeGatewayId ? getVisibleSessions(activeGatewayId) : []),
+    [activeGatewayId, getVisibleSessions],
+  );
+  const sessions = scopedSessions;
 
   const runSync = useCallback(async () => {
     if (!api || !activeGatewayId) return;
@@ -37,25 +97,40 @@ export default function SessionsScreen() {
     setError(null);
     try {
       const maxLastActive = (s: { last_active: number }) => s.last_active;
-      if (!initialSyncDone) {
-        const total = await engine.fullSync((batch) => upsertSessions(batch));
+      if (!syncedGateways.current.has(activeGatewayId)) {
+        const total = await engine.fullSync((batch) => upsertSessions(activeGatewayId, batch));
         void total;
-        setInitialSyncDone(true);
+        syncedGateways.current.add(activeGatewayId);
       } else {
-        await engine.incrementalSync(lastSyncWatermark, (batch) => upsertSessions(batch));
+        const watermark = lastSyncWatermark.get(activeGatewayId) ?? 0;
+        await engine.incrementalSync(watermark, (batch) => upsertSessions(activeGatewayId, batch));
       }
       const all = useSessionsStore.getState();
-      const newest = Array.from(all.sessions.values()).reduce(
+      const scopedWatermark = all.lastSyncWatermark.get(activeGatewayId) ?? 0;
+      const scopedRows = all.sessions.get(activeGatewayId)?.values() ?? [];
+      const newest = Array.from(scopedRows).reduce(
         (acc, s) => Math.max(acc, maxLastActive(s)),
-        all.lastSyncWatermark,
+        scopedWatermark,
       );
-      updateWatermark(newest);
+      updateWatermark(activeGatewayId, newest);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setLoading(false);
     }
-  }, [api, activeGatewayId, initialSyncDone, lastSyncWatermark, setLoading, setError, upsertSessions, updateWatermark]);
+  }, [api, activeGatewayId, lastSyncWatermark, setLoading, setError, upsertSessions, updateWatermark]);
+
+  const fetchJobs = useCallback(async () => {
+    if (!api) return;
+    setJobsError(null);
+    try {
+      const resp = await api.listJobs();
+      setJobs(resp.jobs);
+    } catch (e) {
+      // PR-5: section-level error state, never a global failure.
+      setJobsError(e instanceof Error ? e.message : String(e));
+    }
+  }, [api]);
 
   useEffect(() => {
     // Defer so effect body doesn't trigger cascading renders (lint).
@@ -65,15 +140,44 @@ export default function SessionsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeGatewayId]);
 
+  // PR-2: switching profiles wipes the sessions slice (rows + watermark) so
+  // the re-sync against the new prefix starts clean — no cross-profile bleed.
+  // NOT wiped on first mount (nothing stale there).
+  const prevGatewayRef = useRef<string | null>(null);
+  useEffect(() => {
+    const previous = prevGatewayRef.current;
+    prevGatewayRef.current = activeGatewayId;
+    if (!activeGatewayId) return;
+    // Deferred (not synchronous in the effect body): wipes the slice + resets
+    // per-gateway UI state, then re-fetches jobs for the new prefix.
+    queueMicrotask(() => {
+      if (previous !== null && previous !== activeGatewayId) {
+        useSessionsStore.getState().wipeGateway(activeGatewayId);
+        syncedGateways.current.delete(activeGatewayId);
+      }
+      setJobs([]);
+      setJobsError(null);
+      setSearchInput('');
+      setQuery('');
+      setPinOrderState(getPinOrder(activeGatewayId));
+      setMessagingOpenState(getMessagingOpen(activeGatewayId));
+      void fetchJobs();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeGatewayId]);
+
   // KR-20: background → foreground triggers incremental sync.
   useForegroundSync(
     useCallback(
-      () => (initialSyncDone ? runSync() : Promise.resolve()),
-      [initialSyncDone, runSync],
+      () => Promise.all([
+        activeGatewayId ? runSync() : Promise.resolve(),
+        fetchJobs(),
+      ]).then(() => undefined),
+      [activeGatewayId, runSync, fetchJobs],
     ),
   );
 
-  const { createSession, renameSession, deleteSession, forkSession } = useSessionActions(activeGatewayId ?? '', api);
+  const { createSession, renameSession, deleteSession, forkSession, togglePin } = useSessionActions(activeGatewayId ?? '', api);
 
   const openChat = useCallback(
     (session: SessionRowType) => {
@@ -112,9 +216,46 @@ export default function SessionsScreen() {
     [renameSession],
   );
 
+  // PR-3: optimistic pin/unpin — reorder immediately, PATCH the server,
+  // roll back + toast on failure (desktop's optimistic-then-honest rule).
+  const applyPin = useCallback(
+    (session: SessionRowType, pinned: boolean) => {
+      if (pinned) {
+        setPinOrderState(prependPinOrder(activeGatewayId ?? '', session.id));
+      } else {
+        setPinOrderState(removeFromPinOrder(activeGatewayId ?? '', session.id));
+      }
+      void togglePin(session.id, pinned).catch(() => {
+        setPinOrderState(getPinOrder(activeGatewayId ?? ''));
+        Alert.alert('Pin failed', 'The gateway rejected the pin update. Please try again.');
+      });
+    },
+    [togglePin, activeGatewayId],
+  );
+
+  const movePinned = useCallback(
+    (session: SessionRowType, delta: -1 | 1) => {
+      setPinOrderState(movePinOrder(activeGatewayId ?? '', session.id, delta));
+    },
+    [activeGatewayId],
+  );
+
   const showContextMenu = useCallback(
     (session: SessionRowType) => {
-      Alert.alert(session.title, undefined, [
+      const buttons: { text: string; onPress?: () => void; style?: 'cancel' | 'destructive' }[] = [
+        { text: session.pinned ? 'Unpin' : 'Pin', onPress: () => applyPin(session, !session.pinned) },
+      ];
+      if (session.pinned && activeGatewayId) {
+        const order = getPinOrder(activeGatewayId);
+        const idx = order.indexOf(session.id);
+        if (idx > 0) {
+          buttons.push({ text: 'Move Pin Up', onPress: () => movePinned(session, -1) });
+        }
+        if (idx !== -1 && idx < order.length - 1) {
+          buttons.push({ text: 'Move Pin Down', onPress: () => movePinned(session, 1) });
+        }
+      }
+      buttons.push(
         {
           text: 'View Details',
           onPress: () => {
@@ -132,23 +273,162 @@ export default function SessionsScreen() {
         },
         { text: 'Delete (KR-7)', style: 'destructive', onPress: () => confirmDelete(session) },
         { text: 'Cancel', style: 'cancel' },
-      ]);
+      );
+      Alert.alert(session.title, undefined, buttons);
     },
-    [navigation, activeGatewayId, promptRename, forkSession, confirmDelete],
+    [navigation, activeGatewayId, promptRename, forkSession, confirmDelete, applyPin, movePinned],
   );
 
   const newSession = useCallback(() => {
     void createSession();
   }, [createSession]);
 
-  const renderItem = useCallback(
-    ({ item }: { item: SessionRowType }) => (
-      <SessionRow session={item} onPress={openChat} onLongPress={showContextMenu} />
-    ),
-    [openChat, showContextMenu],
+  // PR-4: rectangular split — pinned (ordered), main-list sessions,
+  // per-source messaging groups.
+  const pinnedRows = useMemo(
+    () => orderPinnedRows(sessions.filter(s => s.pinned), pinOrder),
+    [sessions, pinOrder],
   );
 
-  const keyExtractor = useCallback((s: SessionRowType) => s.id, []);
+  const mainRows = useMemo(
+    () => sessions.filter(s => !s.pinned && (
+      !s.source
+      || NON_SESSION_SOURCES.has(s.source)
+      || (SOURCE_BADGES[s.source] === undefined && !KNOWN_PLATFORM_SOURCES.has(s.source))
+    )),
+    [sessions],
+  );
+
+  const messagingGroups = useMemo(
+    () => deriveMessagingGroups(sessions),
+    [sessions],
+  );
+
+  const toggleGroupOpen = useCallback(
+    (source: string) => {
+      const next = { ...messagingOpen, [source]: !(messagingOpen[source] !== false) };
+      if (activeGatewayId) setMessagingOpen(activeGatewayId, source, next[source] === true);
+      setMessagingOpenState(getMessagingOpen(activeGatewayId ?? ''));
+    },
+    [messagingOpen, activeGatewayId],
+  );
+
+  // PR-6: debounced client-side filter over the synced store.
+  const filterRows = useCallback(
+    (rows: SessionRowType[]): SessionRowType[] => {
+      if (!trimmedQuery) return rows;
+      const q = trimmedQuery.toLowerCase();
+      return rows.filter(s =>
+        s.title?.toLowerCase().includes(q)
+        || s.preview?.toLowerCase().includes(q)
+        || s.model?.toLowerCase().includes(q));
+    },
+    [trimmedQuery],
+  );
+
+  const visiblePinned = useMemo(() => filterRows(pinnedRows), [filterRows, pinnedRows]);
+  const visibleMain = useMemo(() => filterRows(mainRows), [filterRows, mainRows]);
+  const visibleGroups = useMemo(
+    () => messagingGroups
+      .map(g => ({ ...g, rows: filterRows(g.rows) }))
+      .filter(g => g.rows.length > 0),
+    [messagingGroups, filterRows],
+  );
+
+  // Rail = flat heterogeneous item list over the four sections.
+  const railItems = useMemo<RailItem[]>(() => {
+    const items: RailItem[] = [];
+    if (visiblePinned.length > 0) {
+      items.push({ key: 'hdr-pinned', type: 'header', title: 'Pinned' });
+      for (const s of visiblePinned) items.push({ key: `s-${s.id}`, type: 'session', session: s });
+    }
+    if (visibleMain.length > 0) {
+      items.push({ key: 'hdr-sessions', type: 'header', title: 'Sessions' });
+      for (const s of visibleMain) items.push({ key: `s-${s.id}`, type: 'session', session: s });
+    }
+    for (const g of visibleGroups) {
+      const open = messagingOpen[g.source] !== true;
+      items.push({
+        key: `g-${g.source}`,
+        type: 'groupHeader',
+        group: g.source,
+        label: g.label,
+        open,
+        total: g.rows.length,
+      });
+      if (open) {
+        const shown = g.rows.slice(0, GROUP_PREVIEW_ROWS);
+        for (const s of shown) items.push({ key: `s-${s.id}`, type: 'session', session: s });
+        if (g.rows.length > shown.length) {
+          items.push({ key: `more-${g.source}`, type: 'more', group: g.source, count: g.rows.length - shown.length });
+        }
+      }
+    }
+    if (jobs.length > 0) {
+      items.push({ key: 'hdr-jobs', type: 'header', title: 'Scheduled Jobs' });
+      for (const job of jobs) items.push({ key: jobItemKey(job), type: 'job', job });
+    }
+    return items;
+  }, [visiblePinned, visibleMain, visibleGroups, jobs, messagingOpen]);
+
+  const renderItem = useCallback(
+    ({ item }: { item: RailItem }) => {
+      switch (item.type) {
+        case 'header':
+          return (
+            <Text style={[styles.sectionHeader, { color: tokens.muted }]}>{item.title}</Text>
+          );
+        case 'session':
+          return (
+            <SessionRow
+              session={item.session}
+              onPress={openChat}
+              onLongPress={showContextMenu}
+            />
+          );
+        case 'groupHeader': {
+          return (
+            <Pressable
+              onPress={() => toggleGroupOpen(item.group)}
+              style={[styles.groupHeader, { borderBottomColor: tokens.border }]}
+            >
+              <Text style={[styles.groupLabel, { color: tokens.text }]}>{item.label}</Text>
+              <Text style={[styles.groupMeta, { color: tokens.muted }]}>
+                {item.total} · {item.open ? 'hide' : 'show'}
+              </Text>
+            </Pressable>
+          );
+        }
+        case 'more':
+          return (
+            <Pressable onPress={() => toggleGroupOpen(item.group)} style={styles.moreRow}>
+              <Text style={{ color: tokens.accent, fontSize: 13 }}>Show {item.count} more</Text>
+            </Pressable>
+          );
+        case 'job':
+          return (
+            <View style={[styles.jobCard, { backgroundColor: tokens.card, borderBottomColor: tokens.border }]}>
+              <Text style={styles.jobIcon}>{'⏰'}</Text>
+              <View style={styles.jobContent}>
+                <Text style={[styles.jobName, { color: tokens.text }]} numberOfLines={1}>{item.job.name}</Text>
+                <Text style={[styles.jobSchedule, { color: tokens.muted }]} numberOfLines={1}>
+                  {item.job.schedule?.display || formatNextRunAt(item.job.next_run_at)}
+                </Text>
+                <Text style={[styles.jobMeta, { color: tokens.muted }]}>{jobMetaLine(item.job)}</Text>
+              </View>
+              <Text style={[styles.jobNext, { color: tokens.muted }]}>
+                {item.job.next_run_at ? formatNextRunAt(item.job.next_run_at) : ''}
+              </Text>
+            </View>
+          );
+      }
+    },
+    [tokens, openChat, showContextMenu, toggleGroupOpen],
+  );
+
+  const keyExtractor = useCallback((item: RailItem) => item.key, []);
+
+  const pq = trimmedQuery;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: tokens.background }]} edges={['top']}>
@@ -167,21 +447,63 @@ export default function SessionsScreen() {
           </Text>
         </View>
       </View>
+
+      {/* PR-6: debounced client-side search over the synced store. */}
+      <TextInput
+        style={[styles.searchInput, { backgroundColor: tokens.card, borderColor: tokens.border, color: tokens.text }]}
+        placeholder="Search sessions (local only)"
+        placeholderTextColor={tokens.muted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        value={searchInput}
+        onChangeText={setSearchInput}
+      />
+
       {error ? (
         <Text style={[styles.error, { color: tokens.error }]}>{error}</Text>
       ) : null}
+      {jobsError ? (
+        <Text style={[styles.error, { color: tokens.muted }]}>Scheduled Jobs unavailable: {jobsError}</Text>
+      ) : null}
+
       <FlashList
-        data={sessions}
+        data={railItems}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
-        onRefresh={runSync}
+        onRefresh={() => void runSync().then(fetchJobs)}
         refreshing={loading}
         ListEmptyComponent={
-          loading ? null : (
-            <Text style={[styles.empty, { color: tokens.muted }]}>No sessions yet.</Text>
+          loading ? null : pq.length > 0 ? (
+            <View style={styles.empty}>
+              <Text style={[styles.emptyTitle, { color: tokens.text }]}>{`No local matches for "${pq}"`}</Text>
+              <Text style={[styles.emptyNote, { color: tokens.muted }]}>
+                {`Search only covers synced sessions (title, preview, model). Server-side search isn't available on mobile yet.`}
+              </Text>
+            </View>
+          ) : (
+            <Text style={[styles.emptyTitle, { color: tokens.muted }]}>No sessions yet.</Text>
           )
         }
       />
+
+      {/* PR-2: profile switcher — one row per gateway record, tap to switch. */}
+      <View style={[styles.profileRail, { borderTopColor: tokens.border }]}>
+        {gateways.map((g) => {
+          const active = g.id === activeGatewayId;
+          return (
+            <Pressable
+              key={g.id}
+              onPress={() => setActive(g.id)}
+              style={[styles.profileRow, active && styles.profileRowActive]}
+            >
+              <View style={[styles.profileDot, { backgroundColor: active ? tokens.accent : tokens.border }]} />
+              <Text style={[styles.profileLabel, { color: active ? tokens.text : tokens.muted }]}>
+                {g.profile ?? 'default'}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </SafeAreaView>
   );
 }
@@ -210,14 +532,116 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  searchInput: {
+    marginHorizontal: 12,
+    marginVertical: 6,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 14,
+  },
   error: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     fontSize: 12,
   },
+  sectionHeader: {
+    paddingHorizontal: 12,
+    paddingTop: 14,
+    paddingBottom: 4,
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+  },
+  groupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(127,127,127,0.06)',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  groupLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  groupMeta: {
+    fontSize: 12,
+  },
+  moreRow: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  jobCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+  },
+  jobIcon: {
+    fontSize: 16,
+  },
+  jobContent: {
+    flex: 1,
+    gap: 2,
+  },
+  jobName: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  jobSchedule: {
+    fontSize: 12,
+  },
+  jobMeta: {
+    fontSize: 11,
+  },
+  jobNext: {
+    fontSize: 11,
+  },
   empty: {
-    textAlign: 'center',
     marginTop: 32,
+    paddingHorizontal: 24,
+    gap: 6,
+  },
+  emptyTitle: {
+    textAlign: 'center',
+    fontSize: 14,
+  },
+  emptyNote: {
+    textAlign: 'center',
+    fontSize: 12,
+  },
+  profileRail: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  profileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  profileRowActive: {
+    backgroundColor: 'rgba(127,127,127,0.12)',
+  },
+  profileDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  profileLabel: {
     fontSize: 13,
+    fontWeight: '600',
   },
 });
