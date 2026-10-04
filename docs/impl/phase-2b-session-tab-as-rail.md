@@ -451,4 +451,21 @@ discussion):
 
 ---
 
+## Execution Log (2026-10-04)
+
+**Commit:** `513e91a` "Phase 2b: Sessions tab as rail hub (pinning, source groups, jobs, profiles, search)" — 20 files, +1814/−160.
+**Agent:** OpenCode `build` agent, `opencode-go/glm-5.3-flash`, ~35 min runtime (incl. one orchestrator-side discovery: `--model` requires `provider/model`; bare names die at bootstrap with a misleading server error — recorded in the opencode skill).
+
+**Verification results (independently re-run by orchestrator, not trusted from agent):**
+- `npx tsc --noEmit` — clean (exit 0)
+- `npm run lint` — 0 errors, 2 pre-existing warnings
+- `npm run test` — 26/26 suites, 253/253 tests
+
+**Deviations:** 8 logged in `docs/impl/phase-2b-execution-notes.md` (committed with the code). Notable: pairing tests live in `src/__tests__/` not `src/app/__tests__/`; **PF-03 pairing 401 fail-safe was ALREADY failing on HEAD and was fixed** (delete-key-on-401); pin reorder = context-menu Up/Down (plan didn't pin a gesture); FlashList mocked flat in jsdom tests (recycling contract → emulator check).
+
+**Remaining:** §2b.7 items 4–10 (emulator manual checks).
+
+---
+
 ## Next: [[phase-3-chat-runs|Phase 3 — Chat & Runs]] (unchanged; depends on Phase 2 + 2b)
+**Immediate next action (this branch):** manual emulator pass through §2b.7 items 4–10 — pair default/finance/health via their prefixes, verify per-profile isolation, pin persistence across restart, jobs section, search behavior. Then: push + PR.
