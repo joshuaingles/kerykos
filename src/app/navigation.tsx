@@ -53,32 +53,32 @@ export function RootNavigator() {
 
   return (
     <NavigationContainer theme={navTheme}>
-      <Stack.Navigator>
-        {!hasGateway ? (
-          <Stack.Screen name="Pairing" component={PairingScreen} />
-        ) : (
-          <>
-            <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
-            <Stack.Screen
-              name="Chat"
-              component={ChatScreen}
-              options={({ route }) => ({
-                // Phase 5 §5.5: per-session cost in the chat header (KR-19)
-                headerTitle: () => (
-                  <LiveChatHeader
-                    sessionId={(route.params as { sessionId: string }).sessionId}
-                    gatewayId={(route.params as { gatewayId: string }).gatewayId}
-                  />
-                ),
-              })}
-            />
-            <Stack.Screen
-              name="SessionDetail"
-              component={SessionDetailScreen}
-              options={{ title: 'Session Detail' }}
-            />
-          </>
-        )}
+      <Stack.Navigator
+        // All screens stay registered; the entry point is the only thing
+        // gating on pairing state. This keeps navigate('Pairing') valid
+        // from anywhere ("+ Add profile" on the Sessions tab).
+        initialRouteName={hasGateway ? 'Main' : 'Pairing'}
+      >
+        <Stack.Screen name="Pairing" component={PairingScreen} />
+        <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
+        <Stack.Screen
+          name="Chat"
+          component={ChatScreen}
+          options={({ route }) => ({
+            // Phase 5 §5.5: per-session cost in the chat header (KR-19)
+            headerTitle: () => (
+              <LiveChatHeader
+                sessionId={(route.params as { sessionId: string }).sessionId}
+                gatewayId={(route.params as { gatewayId: string }).gatewayId}
+              />
+            ),
+          })}
+        />
+        <Stack.Screen
+          name="SessionDetail"
+          component={SessionDetailScreen}
+          options={{ title: 'Session Detail' }}
+        />
       </Stack.Navigator>
     </NavigationContainer>
   );
