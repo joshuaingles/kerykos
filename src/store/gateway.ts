@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { getSetting, setSetting } from '@/services/storage';
 
 export interface Gateway {
   id: string;
@@ -13,6 +14,34 @@ export interface Gateway {
 /** PR-1 fallback: prefer the default profile's record, else first-added. */
 function preferredDefault(gateways: Gateway[]): string | null {
   return gateways.find(g => g.profile === null)?.id ?? gateways[0]?.id ?? null;
+}
+
+const GATEWAYS_KEY = 'gateways_registry';
+const ACTIVE_KEY = 'gateways_active';
+
+/** Load the persisted gateway registry + active pick at boot. */
+export function hydrateGateways(): void {
+  if (useGatewayStore.getState().gateways.length > 0) return; // already hydrated
+  const gateways = getSetting<Gateway[]>(GATEWAYS_KEY, []);
+  if (!gateways.length) return;
+  const activeId = getSetting<string | null>(ACTIVE_KEY, null);
+  const validActive = gateways.find(g => g.id === activeId)?.id ?? null;
+  useGatewayStore.setState({
+    gateways,
+    activeGatewayId: validActive ?? preferredDefault(gateways),
+  });
+}
+
+/** Boot wiring: hydrate + subscribe. Call once at App mount. */
+export function initGatewayPersistence(): () => void {
+  hydrateGateways();
+  const persist = (state: { gateways: Gateway[]; activeGatewayId: string | null }) => {
+    setSetting(GATEWAYS_KEY, state.gateways);
+    setSetting(ACTIVE_KEY, state.activeGatewayId);
+  };
+  const unsub = useGatewayStore.subscribe(persist);
+  persist(useGatewayStore.getState());
+  return unsub;
 }
 
 interface GatewayStore {

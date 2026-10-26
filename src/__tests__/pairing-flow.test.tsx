@@ -99,7 +99,7 @@ describe('§5.1 Pairing flow integration', () => {
   it('PF-01 health fail (network) → unreachable copy', async () => {
     createFetchMock([]); // no routes → every request rejected (unhandled)
 
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
     await seed(screen);
     await act(async () => { await fireEvent.press(screen.getByText('Pair Gateway')); });
 
@@ -114,7 +114,7 @@ describe('§5.1 Pairing flow integration', () => {
       { path: '/v1/health', handler: { status: 500, text: 'boom' } },
     ]);
 
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
     await seed(screen);
     await act(async () => { await fireEvent.press(screen.getByText('Pair Gateway')); });
 
@@ -235,7 +235,7 @@ describe('§5.1 Pairing flow integration', () => {
       { path: '/v1/capabilities', handler: { status: 200, json: FULL_CAPS } },
     ]);
 
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
 
     // nothing filled
     await fireEvent.press(screen.getByText('Pair Gateway'));
@@ -264,7 +264,7 @@ describe('PairingScreen profile chips (Phase 2b)', () => {
   });
 
   it('typing a named-profile chip appends /p/<name> to the typed host URL', async () => {
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
     await fireEvent.changeText(screen.getByPlaceholderText('http://192.168.1.5:8642'), HOST);
     await fireEvent.changeText(screen.getByPlaceholderText('Named profile…'), 'finance');
 
@@ -272,7 +272,7 @@ describe('PairingScreen profile chips (Phase 2b)', () => {
   });
 
   it("Default profile chip strips the /p/<name> suffix back to the host", async () => {
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
     await fireEvent.changeText(screen.getByPlaceholderText('http://192.168.1.5:8642'), HOST);
     await fireEvent.changeText(screen.getByPlaceholderText('Named profile…'), 'finance');
     await fireEvent.press(screen.getByText('Default profile'));
@@ -285,7 +285,7 @@ describe('PairingScreen profile chips (Phase 2b)', () => {
       { path: '/v1/health', handler: { status: 200, json: { status: 'ok', platform: 'hermes-agent', version: '0.21.3' } } },
       { path: '/v1/capabilities', handler: { status: 200, json: FULL_CAPS } },
     ]);
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
     await fireEvent.changeText(screen.getByPlaceholderText('http://192.168.1.5:8642'), HOST);
     await fireEvent.changeText(screen.getByPlaceholderText('Named profile…'), 'finance');
     await fireEvent.changeText(screen.getByPlaceholderText('API_SERVER_KEY'), 'sk-test-key');
@@ -302,7 +302,7 @@ describe('PairingScreen profile chips (Phase 2b)', () => {
       { path: '/v1/health', handler: { status: 200, json: { status: 'ok', platform: 'hermes-agent', version: '0.21.3' } } },
       { path: '/v1/capabilities', handler: { status: 200, json: FULL_CAPS } },
     ]);
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
     await fireEvent.changeText(screen.getByPlaceholderText('http://192.168.1.5:8642'), HOST);
     await fireEvent.changeText(screen.getByPlaceholderText('API_SERVER_KEY'), 'sk-test-key');
     await act(async () => { await fireEvent.press(screen.getByText('Pair Gateway')); });
@@ -312,7 +312,7 @@ describe('PairingScreen profile chips (Phase 2b)', () => {
   });
 
   it('profile note copy (fail-closed server rule) is rendered', async () => {
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
     expect(
       screen.getByText(/Each Hermes profile pairs with its own key\. A named profile without its own API_SERVER_KEY is unreachable/),
     ).toBeTruthy();

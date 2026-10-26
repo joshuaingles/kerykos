@@ -486,7 +486,8 @@ export default function SessionsScreen() {
         }
       />
 
-      {/* PR-2: profile switcher — one row per gateway record, tap to switch. */}
+      {/* PR-2: profile switcher — one row per gateway record, tap to switch.
+          "+" opens the Pairing screen to add another profile (PR-1). */}
       <View style={[styles.profileRail, { borderTopColor: tokens.border }]}>
         {gateways.map((g) => {
           const active = g.id === activeGatewayId;
@@ -503,6 +504,15 @@ export default function SessionsScreen() {
             </Pressable>
           );
         })}
+        <Pressable
+          onPress={() => navigation.navigate('Pairing')}
+          style={styles.profileRow}
+        >
+          <View style={[styles.profileDot, { backgroundColor: tokens.border }]} />
+          <Text style={[styles.profileLabel, { color: tokens.accent, fontWeight: '600' }]}>
+            + Add profile
+          </Text>
+        </Pressable>
       </View>
     </SafeAreaView>
   );

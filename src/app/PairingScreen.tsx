@@ -1,6 +1,8 @@
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useState } from 'react';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { v4 as uuidv4 } from 'uuid';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useGatewayStore, type Gateway } from '@/store/gateway';
@@ -8,6 +10,7 @@ import { AuthService } from '@/services/auth';
 import { GatewayAPI, GatewayError, type HealthResponse } from '@/services/gateway-api';
 import { probeAndCache } from '@/services/capabilities';
 import { checkVersionCompatibility } from '@/services/version';
+import type { RootStackParamList } from './navigation';
 import { getSetting, setSetting } from '@/services/storage';
 
 // === KR-5: distinct error states ===
@@ -61,6 +64,7 @@ function withProfilePrefix(hostUrl: string, profile: string | null): string {
 export default function PairingScreen() {
   const { tokens } = useTheme();
   const addGateway = useGatewayStore((s) => s.addGateway);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
@@ -132,6 +136,11 @@ export default function PairingScreen() {
         last_connected_at: Date.now(),
       };
       addGateway(gateway);
+      // Paired via the "+ Add profile" flow (already paired): return to the
+      // Sessions tab instead of parking the user on this screen.
+      if (useGatewayStore.getState().gateways.length > 1) {
+        navigation.navigate('Main');
+      }
     } finally {
       setBusy(null);
     }
