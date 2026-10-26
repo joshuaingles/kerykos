@@ -13,19 +13,12 @@ import SessionsScreen from './SessionsScreen';
 import AnalyticsScreen from './AnalyticsScreen';
 import SettingsScreen from './SettingsScreen';
 
-// Stack types
-export type RootStackParamList = {
-  Pairing: undefined;
-  Main: undefined;
-  Chat: { sessionId: string; gatewayId: string };
-  SessionDetail: { sessionId: string; gatewayId: string };
-};
-
-export type MainTabParamList = {
-  Sessions: undefined;
-  Analytics: undefined;  // Phase 5
-  Settings: undefined;   // Phase 6 (or v1.1)
-};
+// Stack types live in navigation-types.ts (re-exported) so screens can import
+// the TYPE without a runtime import chain into this file (victory-native ESM).
+// Stack reset actions live in navigation-actions.ts - screens VALUE-import
+// from there, never from here (same Jest-CJS reason).
+export type { RootStackParamList, MainTabParamList } from './navigation-types';
+import type { RootStackParamList, MainTabParamList } from './navigation-types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -55,8 +48,8 @@ export function RootNavigator() {
     <NavigationContainer theme={navTheme}>
       <Stack.Navigator
         // All screens stay registered; the entry point is the only thing
-        // gating on pairing state. This keeps navigate('Pairing') valid
-        // from anywhere ("+ Add profile" on the Sessions tab).
+        // gating on pairing state. Pairing navigates home via goHome() reset -
+        // so back-gesture never resurrects a stale Pairing route behind Main.
         initialRouteName={hasGateway ? 'Main' : 'Pairing'}
       >
         <Stack.Screen name="Pairing" component={PairingScreen} />
@@ -65,7 +58,7 @@ export function RootNavigator() {
           name="Chat"
           component={ChatScreen}
           options={({ route }) => ({
-            // Phase 5 §5.5: per-session cost in the chat header (KR-19)
+            // Phase 5 S5.5: per-session cost in the chat header (KR-19)
             headerTitle: () => (
               <LiveChatHeader
                 sessionId={(route.params as { sessionId: string }).sessionId}

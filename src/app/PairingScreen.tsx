@@ -10,7 +10,8 @@ import { AuthService } from '@/services/auth';
 import { GatewayAPI, GatewayError, type HealthResponse } from '@/services/gateway-api';
 import { probeAndCache } from '@/services/capabilities';
 import { checkVersionCompatibility } from '@/services/version';
-import type { RootStackParamList } from './navigation';
+import type { RootStackParamList } from './navigation-types';
+import { goHome } from './navigation-actions';
 import { getSetting, setSetting } from '@/services/storage';
 
 // === KR-5: distinct error states ===
@@ -136,11 +137,11 @@ export default function PairingScreen() {
         last_connected_at: Date.now(),
       };
       addGateway(gateway);
-      // Paired via the "+ Add profile" flow (already paired): return to the
-      // Sessions tab instead of parking the user on this screen.
-      if (useGatewayStore.getState().gateways.length > 1) {
-        navigation.navigate('Main');
-      }
+      // Auto-navigate home on EVERY successful pairing (first pairing included):
+      // initialRouteName flips after mount don't move the navigator, so without
+      // this the user is stranded on Pairing after their first pairing.
+      // reset() (not navigate) so back-gesture can't return to Pairing.
+      goHome(navigation);
     } finally {
       setBusy(null);
     }

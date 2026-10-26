@@ -6,6 +6,7 @@ import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useGatewayStore } from '@/store/gateway';
+import { AuthService } from '@/services/auth';
 import {
   useSessionsStore,
   SOURCE_BADGES,
@@ -30,7 +31,8 @@ import {
 import { formatNextRunAt, jobMetaLine } from '@/services/job-format';
 import { SessionRow } from '@/components/SessionRow';
 import { useGatewayAPISafe } from './composition';
-import type { RootStackParamList } from './navigation';
+import type { RootStackParamList } from './navigation-types';
+import { goPairing } from './navigation-actions';
 
 type SessionsNav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -55,6 +57,7 @@ export default function SessionsScreen() {
   const activeGatewayId = useGatewayStore((s) => s.activeGatewayId);
   const gateways = useGatewayStore((s) => s.gateways);
   const setActive = useGatewayStore((s) => s.setActive);
+  const removeGateway = useGatewayStore((s) => s.removeGateway);
   const { loading, error, showArchived, setShowArchived, getVisibleSessions, upsertSessions, setLoading, setError, updateWatermark, lastSyncWatermark } =
     useSessionsStore();
 
@@ -133,28 +136,30 @@ export default function SessionsScreen() {
   }, [api]);
 
   useEffect(() => {
-    // Defer so effect body doesn't trigger cascading renders (lint).
+    // Full sync once per app-session per gateway. Owned here — and ONLY here —
+    // so the switch effect's wipe can never race the sync fan-out (they now
+    // run sequentially: wipe completes, THEN this effect's sync runs).
     queueMicrotask(() => void runSync());
-    // Full sync once per gateway on first mount; foreground incremental sync
-    // is handled by useForegroundSync.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeGatewayId]);
 
-  // PR-2: switching profiles wipes the sessions slice (rows + watermark) so
-  // the re-sync against the new prefix starts clean — no cross-profile bleed.
-  // NOT wiped on first mount (nothing stale there).
+  // PR-2: switching profiles wipes the sessions slice (rows + watermark) and
+  // resets per-gateway UI state. NOT wiped on first mount (ref starts null).
+  // The wipe runs SYNCHRONOUSLY in the effect body, BEFORE the deferred sync
+  // effect above fires its microtask for the new gateway.
   const prevGatewayRef = useRef<string | null>(null);
   useEffect(() => {
     const previous = prevGatewayRef.current;
     prevGatewayRef.current = activeGatewayId;
     if (!activeGatewayId) return;
-    // Deferred (not synchronous in the effect body): wipes the slice + resets
-    // per-gateway UI state, then re-fetches jobs for the new prefix.
+    if (previous !== null && previous !== activeGatewayId) {
+      // Synchronous store mutation (not setState) — must land before the sync
+      // effect's microtask runs. Not a cascading-render risk.
+      useSessionsStore.getState().wipeGateway(activeGatewayId);
+      syncedGateways.current.delete(activeGatewayId);
+    }
+    // Deferred: fires after paint, no cascading render in the effect body.
     queueMicrotask(() => {
-      if (previous !== null && previous !== activeGatewayId) {
-        useSessionsStore.getState().wipeGateway(activeGatewayId);
-        syncedGateways.current.delete(activeGatewayId);
-      }
       setJobs([]);
       setJobsError(null);
       setSearchInput('');
@@ -486,7 +491,8 @@ export default function SessionsScreen() {
         }
       />
 
-      {/* PR-2: profile switcher — one row per gateway record, tap to switch.
+      {/* PR-2: profile switcher — one row per gateway record, tap to switch,
+          long-press to remove (confirm dialog; deletes the paired key too).
           "+" opens the Pairing screen to add another profile (PR-1). */}
       <View style={[styles.profileRail, { borderTopColor: tokens.border }]}>
         {gateways.map((g) => {
@@ -495,6 +501,23 @@ export default function SessionsScreen() {
             <Pressable
               key={g.id}
               onPress={() => setActive(g.id)}
+              onLongPress={() => {
+                Alert.alert(
+                  `Remove ${g.profile ?? 'default'}?`,
+                  'Removes this profile and its paired key from the app. Sessions on the gateway are not affected.',
+                  [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Remove',
+                      style: 'destructive',
+                      onPress: () => {
+                        void AuthService.deleteKey(g.key_ref.replace(/^gw_key_/, ''));
+                        removeGateway(g.id);
+                      },
+                    },
+                  ],
+                );
+              }}
               style={[styles.profileRow, active && styles.profileRowActive]}
             >
               <View style={[styles.profileDot, { backgroundColor: active ? tokens.accent : tokens.border }]} />
@@ -505,7 +528,7 @@ export default function SessionsScreen() {
           );
         })}
         <Pressable
-          onPress={() => navigation.navigate('Pairing')}
+          onPress={() => goPairing(navigation)}
           style={styles.profileRow}
         >
           <View style={[styles.profileDot, { backgroundColor: tokens.border }]} />
