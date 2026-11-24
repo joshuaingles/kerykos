@@ -7,6 +7,7 @@ import { useTheme } from '@/theme/ThemeProvider';
 import type { ThemeTokens } from '@/theme/tokens';
 import { useGatewayStore } from '@/store/gateway';
 import { useSyncEngine, useAnalyticsQueries, useGatewayAPI, useServices } from './composition';
+import { ScreenHeader } from '@/components/ScreenHeader';
 import { fetchModelPricing } from '@/analytics/cost-enrichment';
 import type { AnalyticsQueries } from '@/analytics/queries';
 
@@ -93,11 +94,12 @@ export default function AnalyticsScreen() {
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: tokens.background }]}
-      edges={['left', 'right', 'bottom']}
+      edges={['top', 'left', 'right', 'bottom']}
     >
+      {/* SafeArea top is handled by ScreenHeader placement above the scroll —
+          keep the fixed header outside ScrollView so it doesn't scroll away. */}
+      <ScreenHeader title="Analytics" />
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.screenTitle, { color: tokens.text }]}>Analytics</Text>
-
         {!hasSynced ? null : isEmpty ? (
           <View style={styles.empty}>
             <Text style={[styles.emptyTitle, { color: tokens.text }]}>No data yet</Text>
@@ -226,7 +228,6 @@ function TokenBreakdownChart({
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { paddingBottom: 24 },
-  screenTitle: { fontSize: 28, fontWeight: '700', padding: 16 },
   card: { marginHorizontal: 16, marginBottom: 12, borderRadius: 14, padding: 16 },
   cardTitle: { fontSize: 15, fontWeight: '600', marginBottom: 8 },
   pieContainer: { height: 210, width: 260, alignSelf: 'center' },

@@ -31,6 +31,7 @@ import {
 import { formatNextRunAt, jobMetaLine } from '@/services/job-format';
 import { SessionRow } from '@/components/SessionRow';
 import { useGatewayAPISafe } from './composition';
+import { ScreenHeader } from '@/components/ScreenHeader';
 import type { RootStackParamList } from './navigation-types';
 import { goPairing } from './navigation-actions';
 
@@ -435,21 +436,23 @@ export default function SessionsScreen() {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: tokens.background }]} edges={['top']}>
-      <View style={[styles.header, { borderBottomColor: tokens.border }]}>
-        <Text style={[styles.title, { color: tokens.text }]}>Sessions</Text>
-        <View style={styles.headerActions}>
-          <Text
-            onPress={() => setShowArchived(!showArchived)}
-            style={[styles.filterToggle, { color: showArchived ? tokens.accent : tokens.muted }]}
-            suppressHighlighting
-          >
-            {showArchived ? 'Archived: on' : 'Archived: off'}
-          </Text>
-          <Text onPress={newSession} style={[styles.filterToggle, { color: tokens.accent }]} suppressHighlighting>
-            + New
-          </Text>
-        </View>
-      </View>
+      <ScreenHeader
+        title="Sessions"
+        actions={
+          <>
+            <Text
+              onPress={() => setShowArchived(!showArchived)}
+              style={[styles.filterToggle, { color: showArchived ? tokens.accent : tokens.muted }]}
+              suppressHighlighting
+            >
+              {showArchived ? 'Archived: on' : 'Archived: off'}
+            </Text>
+            <Text onPress={newSession} style={[styles.filterToggle, { color: tokens.accent }]} suppressHighlighting>
+              + New
+            </Text>
+          </>
+        }
+      />
 
       {/* PR-6: debounced client-side search over the synced store. */}
       <TextInput
@@ -542,22 +545,6 @@ export default function SessionsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: '700',
-  },
-  headerActions: {
-    flexDirection: 'row',
-    gap: 16,
   },
   filterToggle: {
     fontSize: 13,

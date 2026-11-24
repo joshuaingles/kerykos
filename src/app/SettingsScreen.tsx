@@ -7,6 +7,7 @@ import { useGatewayStore } from '@/store/gateway';
 import { AuthService } from '@/services/auth';
 import { useFeature } from '@/hooks/useFeature';
 import { ProUpgradePrompt } from '@/components/ProUpgradePrompt';
+import { ScreenHeader } from '@/components/ScreenHeader';
 
 const THEME_ORDER: readonly ThemeMode[] = ['light', 'dark', 'system'];
 const SKIN_ORDER: readonly SkinName[] = [
@@ -60,39 +61,41 @@ export default function SettingsScreen() {
   }, [activeGateway, resetGateway]);
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: tokens.background }]}>
-      <Text style={[styles.title, { color: tokens.text }]}>Settings</Text>
-      <Pressable onPress={() => setTheme(nextOf(theme, THEME_ORDER))} hitSlop={8}>
-        <Text style={{ color: tokens.accent }}>Theme: {theme} (tap to cycle)</Text>
-      </Pressable>
-      <Pressable onPress={() => setSkin(nextOf(skin, SKIN_ORDER))} hitSlop={8}>
-        <Text style={{ color: tokens.accent }}>Skin: {skin} (tap to cycle)</Text>
-      </Pressable>
+    <SafeAreaView style={[styles.container, { backgroundColor: tokens.background }]} edges={['top']}>
+      <ScreenHeader title="Settings" />
+      <View style={styles.content}>
+        <Pressable onPress={() => setTheme(nextOf(theme, THEME_ORDER))} hitSlop={8}>
+          <Text style={{ color: tokens.accent }}>Theme: {theme} (tap to cycle)</Text>
+        </Pressable>
+        <Pressable onPress={() => setSkin(nextOf(skin, SKIN_ORDER))} hitSlop={8}>
+          <Text style={{ color: tokens.accent }}>Skin: {skin} (tap to cycle)</Text>
+        </Pressable>
 
-      {/* Phase 6: license status (audit W1) */}
-      <View style={styles.licenseSection}>
-        <Text style={{ color: tokens.text }}>
-          License: {isLicensed ? 'Pro' : 'Free'}
-        </Text>
-        {!isLicensed && (
-          <Text style={{ color: tokens.muted }}>
-            Pro features (cost analytics, budget alerts) are locked.
+        {/* Phase 6: license status (audit W1) */}
+        <View style={styles.licenseSection}>
+          <Text style={{ color: tokens.text }}>
+            License: {isLicensed ? 'Pro' : 'Free'}
           </Text>
+          {!isLicensed && (
+            <Text style={{ color: tokens.muted }}>
+              Pro features (cost analytics, budget alerts) are locked.
+            </Text>
+          )}
+        </View>
+
+        {!isLicensed && (
+          <View style={styles.upgradeBox}>
+            <ProUpgradePrompt feature="Cost Analytics" />
+          </View>
+        )}
+
+        {/* Audit W4: unpair / switch-gateway affordance */}
+        {activeGatewayId && (
+          <Pressable onPress={confirmResetGateway} hitSlop={8}>
+            <Text style={{ color: tokens.error }}>Reset Gateway ({activeGateway?.label ?? 'paired'})</Text>
+          </Pressable>
         )}
       </View>
-
-      {!isLicensed && (
-        <View style={styles.upgradeBox}>
-          <ProUpgradePrompt feature="Cost Analytics" />
-        </View>
-      )}
-
-      {/* Audit W4: unpair / switch-gateway affordance */}
-      {activeGatewayId && (
-        <Pressable onPress={confirmResetGateway} hitSlop={8}>
-          <Text style={{ color: tokens.error }}>Reset Gateway ({activeGateway?.label ?? 'paired'})</Text>
-        </Pressable>
-      )}
     </SafeAreaView>
   );
 }
@@ -100,16 +103,15 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  },
+  content: {
+    flex: 1,
+    alignItems: 'flex-start',
+    padding: 16,
     gap: 16,
   },
-  title: {
-    fontSize: 24,
-    fontWeight: '600',
-  },
   licenseSection: {
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 4,
   },
   upgradeBox: {
