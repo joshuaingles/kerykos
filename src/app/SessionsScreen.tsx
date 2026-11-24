@@ -87,9 +87,14 @@ export default function SessionsScreen() {
   }, [searchInput]);
 
   const trimmedQuery = query;
+  // sessionsMap: the store REPLACES the Map on every upsert — subscribing to
+  // it (not just gatewayId) is what invalidates this memo when rows land.
+  // Without it, a full sync that finishes after mount serves a stale empty
+  // memo and the screen reads "No sessions yet" forever (relaunch case).
+  const sessionsMap = useSessionsStore((s) => s.sessions);
   const scopedSessions = useMemo(
     () => (activeGatewayId ? getVisibleSessions(activeGatewayId) : []),
-    [activeGatewayId, getVisibleSessions],
+    [activeGatewayId, getVisibleSessions, sessionsMap],
   );
   const sessions = scopedSessions;
 
