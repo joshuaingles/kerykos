@@ -1,6 +1,7 @@
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo } from 'react';
 import { useForegroundProbe } from '@/hooks/useForegroundProbe';
 import { LiveChatHeader } from '@/components/ChatHeader';
@@ -78,11 +79,40 @@ export function RootNavigator() {
 }
 
 function MainTabs() {
+  const { tokens } = useTheme();
+  type IonName = React.ComponentProps<typeof Ionicons>['name'];
+  const tabIcon = (active: IonName, inactive: IonName) =>
+    function TabIcon({ focused, color, size }: { focused: boolean; color: string; size: number }) {
+      return <Ionicons name={focused ? active : inactive} size={size} color={color} />;
+    };
+
   return (
-    <Tab.Navigator>
-      <Tab.Screen name="Sessions" component={SessionsScreen} />
-      <Tab.Screen name="Analytics" component={AnalyticsScreen} />
-      <Tab.Screen name="Settings" component={SettingsScreen} />
+    <Tab.Navigator
+      screenOptions={{
+        // Inactive tint = theme muted; active tint = theme accent (set via
+        // tabBarActiveTintColor below). Outline glyph when inactive, filled
+        // when active.
+        tabBarActiveTintColor: tokens.accent,
+        tabBarInactiveTintColor: tokens.muted,
+        tabBarStyle: { backgroundColor: tokens.card, borderTopColor: tokens.border },
+        headerShown: false,
+      }}
+    >
+      <Tab.Screen
+        name="Sessions"
+        component={SessionsScreen}
+        options={{ tabBarIcon: tabIcon('chatbubbles', 'chatbubbles-outline') }}
+      />
+      <Tab.Screen
+        name="Analytics"
+        component={AnalyticsScreen}
+        options={{ tabBarIcon: tabIcon('bar-chart', 'bar-chart-outline') }}
+      />
+      <Tab.Screen
+        name="Settings"
+        component={SettingsScreen}
+        options={{ tabBarIcon: tabIcon('settings', 'settings-outline') }}
+      />
     </Tab.Navigator>
   );
 }
