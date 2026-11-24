@@ -143,21 +143,14 @@ export default function SessionsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeGatewayId]);
 
-  // PR-2: switching profiles wipes the sessions slice (rows + watermark) and
-  // resets per-gateway UI state. NOT wiped on first mount (ref starts null).
-  // The wipe runs SYNCHRONOUSLY in the effect body, BEFORE the deferred sync
-  // effect above fires its microtask for the new gateway.
-  const prevGatewayRef = useRef<string | null>(null);
+  // PR-2: switching profiles resets per-gateway UI state. NOT wiped on first
+  // mount. Session rows are NOT wiped on switch — buckets
+  // are keyed per gateway, so switching just reads a different cached bucket
+  // (instant) while the sync effect incrementally refreshes it. The old
+  // wipe-on-switch was a shared-bucket-era band-aid that bought a blank flash
+  // and a wasteful full re-sync per switch.
   useEffect(() => {
-    const previous = prevGatewayRef.current;
-    prevGatewayRef.current = activeGatewayId;
     if (!activeGatewayId) return;
-    if (previous !== null && previous !== activeGatewayId) {
-      // Synchronous store mutation (not setState) — must land before the sync
-      // effect's microtask runs. Not a cascading-render risk.
-      useSessionsStore.getState().wipeGateway(activeGatewayId);
-      syncedGateways.current.delete(activeGatewayId);
-    }
     // Deferred: fires after paint, no cascading render in the effect body.
     queueMicrotask(() => {
       setJobs([]);

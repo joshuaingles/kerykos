@@ -52,23 +52,16 @@ interface GatewayStore {
   setActive: (id: string) => void;
 }
 
-export const useGatewayStore = create<GatewayStore & { activeGatewayIsExplicit: boolean }>((set) => ({
+export const useGatewayStore = create<GatewayStore>((set) => ({
   gateways: [],
   activeGatewayId: null,
-  // Internal: auto-assigned actives may be re-chosen by a later add so the
-  // default-profile record wins when choosing the initial active among
-  // multiple adds in one session (PR-1); explicit user picks never move.
-  activeGatewayIsExplicit: false,
-  addGateway: (gw) => set((s) => {
-    const gateways = [...s.gateways, gw];
-    if (s.activeGatewayId !== null && s.activeGatewayIsExplicit) {
-      return { gateways };
-    }
-    return {
-      gateways,
-      activeGatewayId: preferredDefault(gateways),
-      activeGatewayIsExplicit: false,
-    };
+  // Pairing is an explicit user act: the NEWLY added gateway becomes active
+  // (the user expects to land on the profile they just paired). PR-1's
+  // "default wins" fallback applies only where there is no in-session intent
+  // to honor: hydration (above) and removal of the active record (below).
+  addGateway: (gw) => set({
+    gateways: [...useGatewayStore.getState().gateways, gw],
+    activeGatewayId: gw.id,
   }),
   removeGateway: (id) => set((s) => {
     const gateways = s.gateways.filter(g => g.id !== id);
@@ -76,10 +69,9 @@ export const useGatewayStore = create<GatewayStore & { activeGatewayIsExplicit: 
       return {
         gateways,
         activeGatewayId: preferredDefault(gateways),
-        activeGatewayIsExplicit: false,
       };
     }
     return { gateways };
   }),
-  setActive: (id) => set({ activeGatewayId: id, activeGatewayIsExplicit: true }),
+  setActive: (id) => set({ activeGatewayId: id }),
 }));

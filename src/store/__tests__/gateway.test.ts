@@ -18,16 +18,16 @@ describe('gateway store (Phase 2b — PR-1 profile records + default selection)'
     useGatewayStore.setState({ gateways: [], activeGatewayId: null });
   });
 
-  it('addGateway auto-selects the new record only when none active yet', () => {
+  it('addGateway always switches active to the newly added record (pairing is explicit intent)', () => {
     const store = useGatewayStore.getState();
     store.addGateway(makeGateway({ id: 'a' }));
     expect(useGatewayStore.getState().activeGatewayId).toBe('a');
 
     useGatewayStore.getState().addGateway(makeGateway({ id: 'b' }));
-    expect(useGatewayStore.getState().activeGatewayId).toBe('a');
+    expect(useGatewayStore.getState().activeGatewayId).toBe('b');
   });
 
-  it('initial active from multiple adds in one session: profile === null wins', () => {
+  it('last paired record wins when multiple adds land in one session', () => {
     useGatewayStore.getState().addGateway(makeGateway({ id: 'named', profile: 'finance' }));
     useGatewayStore.getState().addGateway(makeGateway({ id: 'default' }));
 
