@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/theme/ThemeProvider';
 import type { SkinName, ThemeMode } from '@/theme/tokens';
@@ -8,8 +8,15 @@ import { AuthService } from '@/services/auth';
 import { useFeature } from '@/hooks/useFeature';
 import { ProUpgradePrompt } from '@/components/ProUpgradePrompt';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { SegmentedControl, type SegmentOption } from '@/components/SegmentedControl';
 
-const THEME_ORDER: readonly ThemeMode[] = ['light', 'dark', 'system'];
+type THEME_MODE = ThemeMode;
+const THEME_OPTIONS: readonly SegmentOption<ThemeMode>[] = [
+  { id: 'light', label: 'Light' },
+  { id: 'dark', label: 'Dark' },
+  { id: 'system', label: 'System' },
+];
+
 const SKIN_ORDER: readonly SkinName[] = [
   'default',
   'ares',
@@ -30,6 +37,9 @@ function nextOf<T>(current: T, order: readonly T[]): T {
 
 export default function SettingsScreen() {
   const { theme, skin, setTheme, setSkin, tokens } = useTheme();
+  // The phone's actual scheme — surfaced under the segmented control when
+  // System is selected.
+  const systemScheme = useColorScheme();
   // Phase 6: license status from the feature-flag system (audit W1) — the
   // flag set is all-Pro today, so any Pro feature name reflects license state.
   const isLicensed = useFeature('cost_dashboard');
@@ -63,10 +73,24 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: tokens.background }]} edges={['top']}>
       <ScreenHeader title="Settings" />
-      <View style={styles.content}>
-        <Pressable onPress={() => setTheme(nextOf(theme, THEME_ORDER))} hitSlop={8}>
-          <Text style={{ color: tokens.accent }}>Theme: {theme} (tap to cycle)</Text>
-        </Pressable>
+      <ScrollView contentContainerStyle={styles.content}>
+        {/* Appearance — theme mode as a desktop-style segmented control
+            (Light | Dark | System). 'system' resolves through the phone's
+            color scheme (ThemeProvider: useColorScheme). */}
+        <View style={styles.section}>
+          <Text style={[styles.sectionLabel, { color: tokens.muted }]}>APPEARANCE</Text>
+          <SegmentedControl<THEME_MODE>
+            options={THEME_OPTIONS}
+            value={theme}
+            onChange={setTheme}
+          />
+          {theme === 'system' && (
+            <Text style={[styles.hint, { color: tokens.muted }]}>
+              Following system: {systemScheme ?? 'unknown'}
+            </Text>
+          )}
+        </View>
+
         <Pressable onPress={() => setSkin(nextOf(skin, SKIN_ORDER))} hitSlop={8}>
           <Text style={{ color: tokens.accent }}>Skin: {skin} (tap to cycle)</Text>
         </Pressable>
@@ -95,7 +119,7 @@ export default function SettingsScreen() {
             <Text style={{ color: tokens.error }}>Reset Gateway ({activeGateway?.label ?? 'paired'})</Text>
           </Pressable>
         )}
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -105,10 +129,19 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    flex: 1,
-    alignItems: 'flex-start',
-    padding: 16,
+    paddingBottom: 24,
     gap: 16,
+  },
+  section: {
+    gap: 8,
+  },
+  sectionLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.5,
+  },
+  hint: {
+    fontSize: 12,
   },
   licenseSection: {
     alignItems: 'flex-start',

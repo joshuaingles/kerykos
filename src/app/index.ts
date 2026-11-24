@@ -26,5 +26,12 @@ if (typeof globalThis.crypto === 'undefined') {
 }
 import { registerRootComponent } from 'expo';
 import App from './App';
+import { LogBox } from 'react-native';
+
+// Dev noise only: RevenueCat logs expected 401s (no billing config in dev
+// builds; emulators have no Play billing — Phase 6 wires real keys). These
+// banners overlap the bottom tab bar and swallow taps aimed at it. Suppressed
+// by string so any OTHER error still surfaces.
+LogBox.ignoreLogs(['RevenueCat']);
 
 registerRootComponent(App);

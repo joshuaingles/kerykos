@@ -95,6 +95,10 @@ export default function SessionsScreen() {
   const sessionsMap = useSessionsStore((s) => s.sessions);
   const scopedSessions = useMemo(
     () => (activeGatewayId ? getVisibleSessions(activeGatewayId) : []),
+    // sessionsMap is intentional: the store REPLACES the Map on every upsert,
+    // and this memo must recompute when rows land (getVisibleSessions itself
+    // never changes identity). eslint-disable: deliberate extra dep.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [activeGatewayId, getVisibleSessions, sessionsMap],
   );
   const sessions = scopedSessions;
