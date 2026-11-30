@@ -25,7 +25,6 @@ import { useGatewayAPI, useServices, useAnalyticsQueries } from './composition';
 import { fetchModelPricing } from '@/analytics/cost-enrichment';
 import { loadCapabilities, selectChatTransport, type GatewayCapabilities } from '@/services/capabilities';
 import { sendChatMessageFallback } from '@/services/session-chat-fallback';
-import { promptQueue } from '@/services/prompt-queue';
 import { showVisionWarning } from '@/services/vision';
 import { v4 as uuidv4 } from 'uuid';
 import { ApprovalCard } from '@/components/ApprovalCard';
@@ -136,6 +135,8 @@ export default function ChatScreen() {
   // KR-17: derive vision capability from /api/model/options for the
   // current session's model — never a hardcoded non-vision list (4.7).
   const [modelSupportsVision, setModelSupportsVision] = useState<boolean | null>(null);
+  // Read-only context pill in the composer (desktop's model pill).
+  const [sessionModel, setSessionModel] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -145,6 +146,7 @@ export default function ChatScreen() {
           api.getModelOptions(),
         ]);
         if (cancelled) return;
+        setSessionModel(session.model ?? null);
         setModelSupportsVision(
           session.model
             ? showVisionWarning(session.model, options)
@@ -166,25 +168,19 @@ export default function ChatScreen() {
 
   const handleSend = useCallback(async (text: string) => {
     if (!text) return;
-    if (!isRunActive) {
-      if (transport === 'runs') {
-        await runsManager.sendMessage(gatewayId, sessionId, text);
-      } else {
-        await sendViaSessionChatFallback(api, sessionId, text);
-      }
-    } else if (steerSupported) {
-      // KR-14: mid-run — the send button steers the active run
-      void runsManager.steer(gatewayId, sessionId, text);
+    // Idle only — mid-run steer/queue/halt are owned by the composer
+    // (morphing primary + ghost buttons, 2026-11-30 pass).
+    if (transport === 'runs') {
+      await runsManager.sendMessage(gatewayId, sessionId, text);
     } else {
-      // Gateway can't steer — queue instead of breaking (NFR-4)
-      promptQueue.enqueue(sessionId, text);
+      await sendViaSessionChatFallback(api, sessionId, text);
     }
-  }, [isRunActive, transport, steerSupported, gatewayId, sessionId, runsManager, api]);
+  }, [transport, gatewayId, sessionId, runsManager, api]);
 
-  // KR-16: queue action from the composer
-  const handleQueue = useCallback((text: string) => {
-    if (text) promptQueue.enqueue(sessionId, text);
-  }, [sessionId]);
+  // KR-14: mid-run steering — separate from send (composer Steer ghost)
+  const handleSteer = useCallback((text: string) => {
+    if (text) void runsManager.steer(gatewayId, sessionId, text);
+  }, [gatewayId, sessionId, runsManager]);
 
   // KR-17: image send path — runs-only (KR-17a wire-verified over /v1/runs).
   const handleSendImage = useCallback(async (text: string, dataUrl: string) => {
@@ -238,9 +234,13 @@ export default function ChatScreen() {
           sessionId={sessionId}
           activeRun={isRunActive}
           steerSupported={steerSupported}
+          model={sessionModel}
+          // reasoningLevel intentionally not passed yet: the mobile wire has
+          // no thinking-level source (/api/model/options carries bare strings;
+          // no config endpoint). Future source: runs stream reasoning.available.
           onSend={(t) => void handleSend(t)}
-          onSteer={(t) => void handleSend(t)}
-          onQueue={handleQueue}
+          onSteer={handleSteer}
+          onHalt={() => void runsManager.stop(gatewayId, sessionId)}
           onSendImage={(t, url) => void handleSendImage(t, url)}
           modelSupportsVision={modelSupportsVision}
         />

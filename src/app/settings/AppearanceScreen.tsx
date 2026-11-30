@@ -75,7 +75,7 @@ export default function AppearanceScreen() {
           />
           {filtered.length === 0 ? (
             <Text style={[styles.hint, { color: tokens.muted }]}>
-              No themes match "{searchInput.trim()}".
+              No themes match &quot;{searchInput.trim()}&quot;.
             </Text>
           ) : (
             <View style={styles.grid}>
