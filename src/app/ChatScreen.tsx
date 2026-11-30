@@ -30,7 +30,7 @@ import { showVisionWarning } from '@/services/vision';
 import { v4 as uuidv4 } from 'uuid';
 import { ApprovalCard } from '@/components/ApprovalCard';
 import { ChatComposer } from '@/components/ChatComposer';
-import { ToolActivityCard } from '@/components/ToolActivityCard';
+import { ToolActivityCard, ToolResultCard } from '@/components/ToolActivityCard';
 import { useScrollBehavior } from '@/hooks/useScrollBehavior';
 import type { SessionMessage } from '@/services/gateway-api';
 import type { RootStackParamList } from './navigation';
@@ -188,6 +188,7 @@ export default function ChatScreen() {
           data={messages}
           renderItem={({ item }) => <MessageBubble message={item} />}
           keyExtractor={(m) => m.id}
+          contentContainerStyle={{ paddingBottom: 16 }}
           // KR-16: manual-scroll escape hatch + near-bottom re-enable
           onScrollBeginDrag={onScrollBeginDrag}
           onScroll={onScroll}
@@ -301,14 +302,65 @@ function toChatMessage(m: SessionMessage, index: number): ChatMessage {
     : typeof meta.created_at === 'number'
       ? meta.created_at
       : Date.now();
-  return {
+  const base = {
     id: typeof meta.id === 'string' ? meta.id : `history:${index}`,
-    // Tool transcript entries render as system notes in the chat transcript
-    role: m.role === 'tool' ? 'system' : m.role,
-    content: m.content,
     // Wire note: epoch-seconds vs ms unverified per §9a — normalize.
     timestamp: rawTs < 1e12 ? rawTs * 1000 : rawTs,
     isStreaming: false,
+  };
+
+  // Tool transcript entries: content is a JSON envelope
+  // {"output": "...", "exit_code": 0, ...} — unwrap it into a structured
+  // ToolResult so the UI renders a card, not a raw JSON dump.
+  if (m.role === 'tool') {
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      const p: unknown = JSON.parse(m.content);
+      if (p !== null && typeof p === 'object' && !Array.isArray(p)) {
+        parsed = p as Record<string, unknown>;
+      }
+    } catch {
+      // raw (non-JSON) tool output — render as-is
+    }
+    // Envelope shapes vary per tool: shell results carry `output`, patch
+    // results `diff`, read results `content`. Extract the first string
+    // payload; otherwise summarize (never dump the raw envelope). One extra
+    // pass handles double-encoded envelopes (payload = JSON-stringified
+    // envelope again — some transcript paths stringify twice).
+    let payload = parsed
+      ? (['output', 'content', 'diff'].map((k2) => parsed![k2]).find((v) => typeof v === 'string') as string | undefined)
+      : undefined;
+    if (payload && (payload.startsWith('{') || payload.startsWith('["'))) {
+      try {
+        const inner: unknown = JSON.parse(payload);
+        if (inner !== null && typeof inner === 'object' && !Array.isArray(inner)) {
+          const innerHit = ['output', 'content', 'diff'].map((k2) => (inner as Record<string, unknown>)[k2]).find((v) => typeof v === 'string');
+          if (typeof innerHit === 'string') payload = innerHit;
+        }
+      } catch {
+        // not double-encoded — keep the first payload
+      }
+    }
+    const output = payload ?? (parsed ? JSON.stringify(parsed, null, 1) : m.content);
+    const exitCode = parsed && typeof parsed.exit_code === 'number' ? parsed.exit_code : null;
+    const toolName =
+      (typeof m.tool_name === 'string' && m.tool_name) ||
+      (parsed && typeof parsed.tool_name === 'string' && parsed.tool_name) ||
+      (typeof m.tool_call_id === 'string' && m.tool_call_id) ||
+      'tool';
+    return {
+      ...base,
+      role: 'tool',
+      content: output,
+      toolResult: { toolName, output, exitCode, ok: exitCode === null || exitCode === 0 },
+    };
+  }
+
+  return {
+    ...base,
+    // Remaining non-chat roles render as system notes
+    role: m.role === 'assistant' || m.role === 'user' ? m.role : 'system',
+    content: m.content,
   };
 }
 
@@ -316,6 +368,10 @@ function toChatMessage(m: SessionMessage, index: number): ChatMessage {
 
 function MessageBubble({ message }: { message: ChatMessage }) {
   const { tokens } = useTheme();
+
+  if (message.role === 'tool' && message.toolResult) {
+    return <ToolResultCard result={message.toolResult} />;
+  }
 
   if (message.role === 'system') {
     return (
@@ -403,7 +459,13 @@ function markdownStyles(tokens: { text: string; accent: string; muted: string })
     blockquote: { color: tokens.muted },
     paragraph: { marginTop: 0, marginBottom: 4 },
     fence: { backgroundColor: '#16181d' },
-    code_inline: { color: tokens.accent, backgroundColor: 'rgba(127,127,127,0.2)' },
+    // Inline code: text-color + gray wash — reads in light AND dark (accent
+    // color here went dark-on-dark on several skins).
+    code_inline: {
+      color: tokens.text,
+      backgroundColor: 'rgba(127,127,127,0.25)',
+      fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+    },
     // KR-17: images in assistant messages render inline (markdown ![alt](url))
     image: {
       width: 220,

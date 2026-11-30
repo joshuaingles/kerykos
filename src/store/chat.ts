@@ -19,13 +19,23 @@ export interface ToolCall {
   collapsed: boolean;     // KR-15: collapse/expand
 }
 
+/** Parsed tool transcript entry (role 'tool') — output unwrapped from the
+ * wire's JSON envelope {"output", "exit_code", ...} for card rendering. */
+export interface ToolResult {
+  toolName: string;       // best-effort name (tool_name field / call id)
+  output: string;         // unwrapped output text (raw content if unparseable)
+  exitCode: number | null;
+  ok: boolean;
+}
+
 export interface ChatMessage {
   id: string;
-  role: 'user' | 'assistant' | 'system';
+  role: 'user' | 'assistant' | 'system' | 'tool';
   content: string;
   timestamp: number;
   isStreaming: boolean;
   toolCalls?: ToolCall[];
+  toolResult?: ToolResult; // role 'tool' only — parsed transcript entry
   runId?: string;         // associated run
   isSteered?: boolean;    // steer correction applied
   usage?: RunUsage;       // KR-18: captured from run.completed's usage block
