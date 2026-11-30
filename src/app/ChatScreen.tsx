@@ -32,6 +32,7 @@ import { ApprovalCard } from '@/components/ApprovalCard';
 import { ChatComposer } from '@/components/ChatComposer';
 import { ToolActivityCard, ToolResultCard } from '@/components/ToolActivityCard';
 import { useScrollBehavior } from '@/hooks/useScrollBehavior';
+import { useForegroundSync } from '@/hooks/useForegroundSync';
 import type { SessionMessage } from '@/services/gateway-api';
 import type { RootStackParamList } from './navigation';
 
@@ -72,30 +73,46 @@ export default function ChatScreen() {
   // KR-11: Detach/reattach on focus — including after app relaunch. The read
   // of the MMKV tracked run happens inside the effect so it re-checks every
   // focus even if the store never held the active run in memory.
+  // Transcript sync (KR-18 + live parity): hydrate fully when the bucket is
+  // empty; otherwise tail-merge the gateway's latest page — so a session
+  // growing on the desktop keeps updating here. Runs on focus, every 5s while
+  // focused, and on app foreground-return.
+  const syncTranscript = useCallback(async () => {
+    if (useChatStore.getState().getMessages(sessionId).length === 0) {
+      const history = await api.getSessionMessages(sessionId).catch(() => [] as SessionMessage[]);
+      if (history.length > 0) {
+        useChatStore.getState().hydrateMessages(
+          sessionId,
+          history.map(toChatMessage),
+        );
+      }
+      return;
+    }
+    const tail = await api.getSessionMessagesTail(sessionId).catch(() => [] as SessionMessage[]);
+    useChatStore.getState().mergeMessages(sessionId, tail.map(toChatMessage));
+  }, [api, sessionId]);
+
   useFocusEffect(
     useCallback(() => {
-      // KR-18 transcript hydration (audit C1): chat after relaunch shows only
-      // the in-memory session's messages — fetch gateway history when empty.
-      if (useChatStore.getState().getMessages(sessionId).length === 0) {
-        void api.getSessionMessages(sessionId)
-          .then((history) => {
-            if (history.length > 0) {
-              useChatStore.getState().hydrateMessages(
-                sessionId,
-                history.map(toChatMessage),
-              );
-            }
-          })
-          .catch(() => {
-            // Offline / gateway error — next focus retries; the offline
-            // banner + manual retry cover live sending (NFR-3).
-          });
-      }
+      void syncTranscript();
+      const interval = setInterval(() => void syncTranscript(), 5000);
+      return () => clearInterval(interval);
+      // In-memory run OR a run persisted before relaunch (KR-11/13)
+    }, [syncTranscript]),
+  );
+
+  // App backgrounded while on the chat → refresh on return to foreground.
+  useForegroundSync(
+    useCallback(() => syncTranscript().then(() => undefined), [syncTranscript]),
+  );
+
+  useFocusEffect(
+    useCallback(() => {
       // In-memory run OR a run persisted before relaunch (KR-11/13)
       if (useChatStore.getState().activeRuns.get(sessionId) || loadTrackedRun(sessionId)) {
         void runsManager.reattachRun(gatewayId, sessionId);
       }
-    }, [api, gatewayId, sessionId, runsManager]),
+    }, [gatewayId, sessionId, runsManager]),
   );
 
   // KR-13: restore pending approval card on relaunch (app-initiated runs only)

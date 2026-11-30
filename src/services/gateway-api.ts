@@ -230,6 +230,17 @@ export class GatewayAPI {
     return out;
   }
 
+  /**
+   * Tail-refresh for a session that's already hydrated: one request, the
+   * gateway's default window (no params → order:'latest' = the latest 500,
+   * returned oldest-first). Callers merge by id — see chat store
+   * mergeMessages. Cheaper than the full paged fetch for polling.
+   */
+  async getSessionMessagesTail(sessionId: string): Promise<SessionMessage[]> {
+    const resp = await this.request<{ data?: SessionMessage[] }>(`/api/sessions/${sessionId}/messages`);
+    return resp.data ?? [];
+  }
+
   // === Runs (Phase 3 — KR-10, KR-11, KR-14) ===
 
   /**

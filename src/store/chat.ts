@@ -113,6 +113,7 @@ interface ChatState {
   appendToMessage: (sessionId: string, messageId: string, delta: string) => void;
   /** KR-18 transcript hydration (gateway history) — never clobbers live state. */
   hydrateMessages: (sessionId: string, messages: ChatMessage[]) => void;
+  mergeMessages: (sessionId: string, incoming: ChatMessage[]) => void;
   setActiveRun: (sessionId: string, run: ActiveRun | null) => void;
   updateRunStatus: (sessionId: string, status: RunStatus) => void;
   addToolCall: (sessionId: string, messageId: string, tool: ToolCall) => void;
@@ -163,6 +164,20 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (existing && existing.length > 0) return state;
     const next = new Map(state.messagesBySession);
     next.set(sessionId, messages);
+    return { messagesBySession: next };
+  }),
+
+  /** Tail-refresh: append only messages NOT already present (by id), then
+   * keep chronological order. Store versions win on id collision, so a
+   * streaming/optimistic bubble is never clobbered by its history twin. */
+  mergeMessages: (sessionId, incoming) => set((state) => {
+    const existing = state.messagesBySession.get(sessionId) ?? [];
+    const known = new Set(existing.map((m) => m.id));
+    const fresh = incoming.filter((m) => !known.has(m.id));
+    if (fresh.length === 0) return state;
+    const merged = [...existing, ...fresh].sort((a, b) => a.timestamp - b.timestamp);
+    const next = new Map(state.messagesBySession);
+    next.set(sessionId, merged);
     return { messagesBySession: next };
   }),
 
