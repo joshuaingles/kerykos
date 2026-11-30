@@ -12,13 +12,18 @@ export interface GatewayCapabilities {
 }
 
 export function parseCapabilities(resp: CapabilitiesResponse, version: string): GatewayCapabilities {
+  // 2026-11-30 wire fix: the multiplex gateway (v0.21.5+) nests the feature
+  // flags under `features` — the old flat shape made every flag undefined,
+  // so runsSupported went false and ALL sends fell back to session-chat
+  // (the "test message gets no response" bug). Tolerate both shapes.
+  const f = (resp.features ?? resp) as CapabilitiesResponse;
   return {
-    runsSupported: resp.run_submission && resp.run_status && resp.run_events_sse,
-    sessionChatSupported: resp.session_chat && resp.session_chat_streaming,
-    approvalsSupported: resp.run_approval_response,
-    steerStopSupported: resp.run_steer && resp.run_stop,
-    skillsApiSupported: resp.skills_api,
-    modelOptionsSupported: resp.model_options,
+    runsSupported: f.run_submission && f.run_status && f.run_events_sse,
+    sessionChatSupported: f.session_chat && f.session_chat_streaming,
+    approvalsSupported: f.run_approval_response,
+    steerStopSupported: f.run_steer && f.run_stop,
+    skillsApiSupported: f.skills_api,
+    modelOptionsSupported: f.model_options,
     version,
   };
 }

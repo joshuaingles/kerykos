@@ -115,10 +115,17 @@ export class RunsManager {
       // retryWithBackoff). Show error inline on the placeholder.
       const gwErr = err as GatewayError;
       const is401 = gwErr instanceof GatewayError && gwErr.status === 401;
+      const msg = (err as Error).message ?? '';
+      // v0.21.5 gateway: sessions owned by another runtime (desktop/TUI) are
+      // read-only for the API server — POST /v1/runs with that session_id
+      // returns 409 permission_denied (wire-verified 2026-11-30). Say WHY.
+      const isOwnership409 = msg.includes('409') && msg.includes('permission_denied');
       this.store.updateMessage(sessionId, assistantMessageId, {
         content: is401
           ? 'Authentication failed — check the API key in Settings.'
-          : `Error: ${(err as Error).message}`,
+          : isOwnership409
+            ? "This session is owned by the desktop app, so replies can't run from the phone. Open an app-created session to chat."
+            : `Error: ${msg}`,
         isStreaming: false,
         error: true,
       });
@@ -191,10 +198,17 @@ export class RunsManager {
     } catch (err) {
       const gwErr = err as GatewayError;
       const is401 = gwErr instanceof GatewayError && gwErr.status === 401;
+      const msg = (err as Error).message ?? '';
+      // v0.21.5 gateway: sessions owned by another runtime (desktop/TUI) are
+      // read-only for the API server — POST /v1/runs with that session_id
+      // returns 409 permission_denied (wire-verified 2026-11-30). Say WHY.
+      const isOwnership409 = msg.includes('409') && msg.includes('permission_denied');
       this.store.updateMessage(sessionId, assistantMessageId, {
         content: is401
           ? 'Authentication failed — check the API key in Settings.'
-          : `Error: ${(err as Error).message}`,
+          : isOwnership409
+            ? "This session is owned by the desktop app, so replies can't run from the phone. Open an app-created session to chat."
+            : `Error: ${msg}`,
         isStreaming: false,
         error: true,
       });

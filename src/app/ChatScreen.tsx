@@ -1,6 +1,5 @@
 import {
   Image,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -10,6 +9,10 @@ import {
   type ImageStyle,
   type TextStyle,
 } from 'react-native';
+// Keyboard handling: RN's KeyboardAvoidingView is a no-op on Android 15+
+// edge-to-edge (adjustResize ignored; the IME overlays the window). The
+// keyboard-controller's KAV consumes the IME insets on both platforms.
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlashList } from '@shopify/flash-list';
@@ -194,8 +197,8 @@ export default function ChatScreen() {
     >
       <KeyboardAvoidingView
         style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={88}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 100}
       >
         <FlashList
           ref={listRef}

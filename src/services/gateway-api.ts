@@ -479,6 +479,10 @@ export interface HealthResponse {
 
 /** GET /v1/capabilities — full feature matrix (wire-verified smoke test #3). */
 export interface CapabilitiesResponse {
+  // v0.21.5+ multiplex gateway nests all flags under `features`; pre-0.21.5
+  // gateways (and older docs) expose them flat. parseCapabilities tolerates
+  // both via `features ?? resp`.
+  features?: CapabilitiesResponse;
   run_submission: boolean;
   run_status: boolean;
   run_events_sse: boolean;
@@ -498,7 +502,7 @@ export interface CapabilitiesResponse {
   memory_write_api: boolean;     // false
   audio_api: boolean;            // false
   realtime_voice: boolean;       // false — voice cut from v1 confirmed
-  [key: string]: boolean;        // forward-compatible
+  [key: string]: boolean | CapabilitiesResponse | undefined; // forward-compatible (features is an object)
 }
 
 /**

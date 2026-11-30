@@ -1,4 +1,10 @@
 import { useEffect } from 'react';
+// KeyboardProvider (react-native-keyboard-controller): on Android 15+
+// edge-to-edge, adjustResize is ignored — the IME overlays the window and
+// the composer would sit BEHIND the keyboard (send button untouchable —
+// found 2026-11-30). The provider + its KeyboardAvoidingView consume the
+// IME insets so the composer lifts above the keyboard.
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { ThemeProvider } from '@/theme/ThemeProvider';
 import { LicenseService } from '@/services/license';
 import { initGatewayPersistence } from '@/store/gateway';
@@ -26,7 +32,9 @@ export default function App() {
   return (
     <ThemeProvider>
       <ServicesProvider>
-        <RootNavigator />
+        <KeyboardProvider>
+          <RootNavigator />
+        </KeyboardProvider>
       </ServicesProvider>
     </ThemeProvider>
   );
