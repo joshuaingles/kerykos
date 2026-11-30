@@ -35,6 +35,7 @@ import { useScrollBehavior } from '@/hooks/useScrollBehavior';
 import { useForegroundSync } from '@/hooks/useForegroundSync';
 import type { SessionMessage } from '@/services/gateway-api';
 import type { RootStackParamList } from './navigation';
+import type { ThemeTokens } from '@/theme/tokens';
 
 type ChatRoute = RouteProp<RootStackParamList, 'Chat'>;
 
@@ -205,7 +206,7 @@ export default function ChatScreen() {
           data={messages}
           renderItem={({ item }) => <MessageBubble message={item} />}
           keyExtractor={(m) => m.id}
-          contentContainerStyle={{ paddingBottom: 16 }}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}
           // KR-16: manual-scroll escape hatch + near-bottom re-enable
           onScrollBeginDrag={onScrollBeginDrag}
           onScroll={onScroll}
@@ -389,11 +390,22 @@ function toChatMessage(m: SessionMessage, index: number): ChatMessage {
 
 // === Message rendering (KR-18) ===
 
+/**
+ * Document-style transcript (desktop parity, 2026-11-30 design pass):
+ * assistant turns are full-width plain prose (no bubble chrome — long
+ * technical content needs the width), user turns are full-width tinted
+ * blocks with an accent left bar, tool results are full-width cards.
+ * One rhythm: 12px between turns, 16px screen padding.
+ */
 function MessageBubble({ message }: { message: ChatMessage }) {
   const { tokens } = useTheme();
 
   if (message.role === 'tool' && message.toolResult) {
-    return <ToolResultCard result={message.toolResult} />;
+    return (
+      <View style={styles.turn}>
+        <ToolResultCard result={message.toolResult} />
+      </View>
+    );
   }
 
   if (message.role === 'system') {
@@ -404,27 +416,27 @@ function MessageBubble({ message }: { message: ChatMessage }) {
     );
   }
 
+  const isUser = message.role === 'user';
   return (
     <View
       style={[
-        styles.bubble,
-        message.role === 'user'
-          ? { backgroundColor: tokens.accent, alignSelf: 'flex-end' }
-          : { backgroundColor: tokens.card, alignSelf: 'flex-start' },
+        styles.turn,
+        isUser && [
+          styles.userTurn,
+          { backgroundColor: tokens.card, borderLeftColor: tokens.accent },
+        ],
       ]}
     >
-      {message.role === 'user' ? (
-        <>
-          {message.imageDataUrl && (
-            <Image
-              source={{ uri: message.imageDataUrl }}
-              style={styles.sentImage}
-            />
-          )}
-          {message.content !== '' && (
-            <Text style={[styles.messageText, { color: tokens.background }]}>{message.content}</Text>
-          )}
-        </>
+      {isUser && message.imageDataUrl && (
+        <Image
+          source={{ uri: message.imageDataUrl }}
+          style={styles.sentImage}
+        />
+      )}
+      {isUser ? (
+        message.content !== '' && (
+          <Text style={[styles.messageText, { color: tokens.text }]}>{message.content}</Text>
+        )
       ) : (
         <Markdown
           style={markdownStyles(tokens)}
@@ -471,29 +483,59 @@ function MessageBubble({ message }: { message: ChatMessage }) {
   );
 }
 
-function markdownStyles(tokens: { text: string; accent: string; muted: string }): Record<string, TextStyle | ImageStyle> {
+/**
+ * Comfortable document typography (2026-11-30 design pass): 15pt body at
+ * ~1.6 line-height, 10px paragraph gaps, breathing room around headings,
+ * lists, code and tables. Full ThemeTokens so tables/borders track the skin.
+ */
+function markdownStyles(tokens: ThemeTokens): Record<string, TextStyle | ImageStyle> {
+  const mono = Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' });
   return {
-    body: { color: tokens.text },
-    text: { color: tokens.text },
-    strong: { color: tokens.text },
-    heading1: { color: tokens.text, fontSize: 20, fontWeight: '700' as const },
-    heading2: { color: tokens.text, fontSize: 18, fontWeight: '700' as const },
-    heading3: { color: tokens.text, fontSize: 16, fontWeight: '600' as const },
-    blockquote: { color: tokens.muted },
-    paragraph: { marginTop: 0, marginBottom: 4 },
-    fence: { backgroundColor: '#16181d' },
+    body: { color: tokens.text, fontSize: 15, lineHeight: 24 },
+    text: { color: tokens.text, fontSize: 15, lineHeight: 24 },
+    strong: { color: tokens.text, fontWeight: '700' as const },
+    heading1: { color: tokens.text, fontSize: 21, fontWeight: '700' as const, marginTop: 18, marginBottom: 8, lineHeight: 28 },
+    heading2: { color: tokens.text, fontSize: 18, fontWeight: '700' as const, marginTop: 16, marginBottom: 6, lineHeight: 26 },
+    heading3: { color: tokens.text, fontSize: 16, fontWeight: '600' as const, marginTop: 14, marginBottom: 4, lineHeight: 22 },
+    blockquote: {
+      color: tokens.muted,
+      backgroundColor: 'rgba(127,127,127,0.08)',
+      borderLeftWidth: 3,
+      borderLeftColor: tokens.border,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      marginVertical: 8,
+    },
+    paragraph: { marginTop: 0, marginBottom: 10, lineHeight: 24 },
+    fence: { backgroundColor: '#16181d', marginVertical: 10 },
     // Inline code: text-color + gray wash — reads in light AND dark (accent
     // color here went dark-on-dark on several skins).
     code_inline: {
       color: tokens.text,
       backgroundColor: 'rgba(127,127,127,0.25)',
-      fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+      fontFamily: mono,
     },
+    list_item: { marginBottom: 6 },
+    // Tables: hairline grid + cell padding (agent turns are table-heavy).
+    table: {
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: tokens.border,
+      borderRadius: 6,
+      marginVertical: 10,
+    },
+    th: {
+      padding: 8,
+      fontWeight: '700' as const,
+      color: tokens.text,
+      backgroundColor: tokens.card,
+    },
+    td: { padding: 8, color: tokens.text },
+    tr: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: tokens.border },
     // KR-17: images in assistant messages render inline (markdown ![alt](url))
     image: {
       width: 220,
       borderRadius: 8,
-      marginVertical: 8,
+      marginVertical: 10,
       resizeMode: 'contain',
     },
   };
@@ -501,20 +543,20 @@ function markdownStyles(tokens: { text: string; accent: string; muted: string })
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  bubble: {
-    maxWidth: '85%',
-    borderRadius: 14,
-    marginVertical: 4,
-    marginHorizontal: 8,
-    paddingVertical: 8,
+  // Document rhythm: 12px between turns, full-width blocks.
+  turn: { marginVertical: 6 },
+  userTurn: {
+    borderRadius: 8,
+    borderLeftWidth: 3,
+    paddingVertical: 10,
     paddingHorizontal: 12,
   },
-  messageText: { fontSize: 15, lineHeight: 21 },
+  messageText: { fontSize: 15, lineHeight: 24 },
   systemText: {
-    fontSize: 13,
+    fontSize: 12,
     fontStyle: 'italic',
-    marginHorizontal: 16,
-    marginVertical: 2,
+    textAlign: 'center',
+    marginVertical: 6,
     opacity: 0.8,
   },
   inlineCode: {
@@ -524,12 +566,13 @@ const styles = StyleSheet.create({
   codeBlock: {
     borderRadius: 8,
     backgroundColor: '#16181d',
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    marginVertical: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginVertical: 10,
   },
   codeText: {
     fontSize: 13,
+    lineHeight: 20,
     color: '#e6edf3',
     fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
   },
