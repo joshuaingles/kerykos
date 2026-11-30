@@ -288,8 +288,18 @@ export default function SessionsScreen() {
   );
 
   const newSession = useCallback(() => {
-    void createSession();
-  }, [createSession]);
+    // Create AND open: silently landing a row at the bottom of the list
+    // reads as "nothing happened" (2026-11-30 user report).
+    void createSession()
+      .then((session) => {
+        if (session && activeGatewayId) {
+          navigation.navigate('Chat', { sessionId: session.id, gatewayId: activeGatewayId });
+        }
+      })
+      .catch((err) => {
+        Alert.alert('Could not create session', (err as Error).message);
+      });
+  }, [createSession, navigation, activeGatewayId]);
 
   // PR-4: rectangular split — pinned (ordered), main-list sessions,
   // per-source messaging groups.
