@@ -209,12 +209,25 @@ export class GatewayAPI {
 
   /** Get session transcript (KR-18, Phase 3 uses for offline cache). */
   async getSessionMessages(sessionId: string): Promise<SessionMessage[]> {
-    // Wire-verified (2026-11-29): GET /api/sessions/{id}/messages returns
-    // {object, session_id, data: [...], pagination:{limit, offset, order:'latest', returned}}
-    // — `order:'latest'` = newest-first. Callers render chronologically
-    // (oldest → newest, non-inverted FlashList), so reverse here.
-    const resp = await this.request<{ data?: SessionMessage[] }>(`/api/sessions/${sessionId}/messages`);
-    return [...(resp.data ?? [])].reverse();
+    // Wire-verified (2026-11-29, re-verified): the messages endpoint paginates.
+    //   No params          → order:'latest'  = the latest 500, sorted OLDEST-FIRST
+    //   ?limit&offset&…    → order:'oldest'  = stable offset paging, oldest-first
+    // (An earlier note claimed newest-first — that misread a single probe.)
+    // Desktop parity = the FULL transcript chronologically, so page with
+    // explicit limit+offset until the page comes back short. Callers render
+    // oldest → newest directly (non-inverted FlashList).
+    const PAGE = 500;
+    const MAX_PAGES = 20; // runaway guard: 10k messages
+    const out: SessionMessage[] = [];
+    for (let offset = 0, page = 0; page < MAX_PAGES; offset += PAGE, page++) {
+      const resp = await this.request<{ data?: SessionMessage[] }>(
+        `/api/sessions/${sessionId}/messages?limit=${PAGE}&offset=${offset}`,
+      );
+      const batch = resp.data ?? [];
+      out.push(...batch);
+      if (batch.length < PAGE) break;
+    }
+    return out;
   }
 
   // === Runs (Phase 3 — KR-10, KR-11, KR-14) ===

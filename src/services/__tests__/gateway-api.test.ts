@@ -139,40 +139,44 @@ describe('GatewayAPI (§4.2 P0 — endpoint matrix, GatewayError, session echo)'
 
       await api.getSessionMessages('s7');
       expect(lastCall().method).toBe('GET');
-      expect(lastCall().url).toBe(`${BASE}/api/sessions/s7/messages`);
+      expect(lastCall().url).toBe(`${BASE}/api/sessions/s7/messages?limit=500&offset=0`);
     });
 
-    it('getSessionMessages unwraps {data} and returns chronological order (wire: order=latest, newest-first)', async () => {
+    it('getSessionMessages pages the full transcript oldest-first (no reverse; wire is already chronological with explicit offset)', async () => {
       await seedKey();
+      // Two pages: page 1 full (500), page 2 short → paging stops.
+      const mk = (i: number) => ({ id: `m${i}`, role: 'user', content: `msg ${i}`, timestamp: i });
+      const page1 = Array.from({ length: 500 }, (_, i) => mk(i));
+      const page2 = [mk(500), mk(501)];
       createFetchMock([
         {
-          path: '/api/sessions/s7/messages',
+          path: '/api/sessions/s7/messages?limit=500&offset=0',
           handler: {
             status: 200,
-            json: {
-              object: 'list',
-              session_id: 's7',
-              // Wire order = 'latest' → newest-first.
-              data: [
-                { id: 'm3', role: 'user', content: 'newest', timestamp: 3000 },
-                { id: 'm2', role: 'assistant', content: 'middle', timestamp: 2000 },
-                { id: 'm1', role: 'user', content: 'oldest', timestamp: 1000 },
-              ],
-              pagination: { limit: 500, offset: 0, order: 'latest', returned: 3 },
-            },
+            json: { object: 'list', session_id: 's7', data: page1, pagination: { limit: 500, offset: 0, order: 'oldest', returned: 500 } },
+          },
+        },
+        {
+          path: '/api/sessions/s7/messages?limit=500&offset=500',
+          handler: {
+            status: 200,
+            json: { object: 'list', session_id: 's7', data: page2, pagination: { limit: 500, offset: 500, order: 'oldest', returned: 2 } },
           },
         },
       ]);
       const api = new GatewayAPI(BASE, 'gw1');
       const msgs = await api.getSessionMessages('s7');
-      // Unwrapped from the envelope AND reversed to oldest → newest.
-      expect(msgs.map((m) => m.id)).toEqual(['m1', 'm2', 'm3']);
+      expect(msgs).toHaveLength(502);
+      expect(msgs[0]!.id).toBe('m0');
+      expect(msgs[501]!.id).toBe('m501');
+      // Paging advanced by 500 and stopped on the short page.
+      expect(lastCall().url).toContain('offset=500');
     });
 
     it('getSessionMessages tolerates a missing data array (→ empty)', async () => {
       await seedKey();
       createFetchMock([
-        { path: '/api/sessions/s7/messages', handler: { status: 200, json: { object: 'list', data: null } } },
+        { path: '/api/sessions/s7/messages?limit=500&offset=0', handler: { status: 200, json: { object: 'list', data: null } } },
       ]);
       const api = new GatewayAPI(BASE, 'gw1');
       await expect(api.getSessionMessages('s7')).resolves.toEqual([]);
