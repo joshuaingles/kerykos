@@ -446,14 +446,25 @@ function MessageBubble({ message }: { message: ChatMessage }) {
             // chain renders web DOM `code` elements → hard render crash:
             // "View config getter callback for component `code`".)
             fence: (node) => (
-              <View key={node.key} style={styles.codeBlock}>
+              <View key={node.key} style={[styles.codeBlock, { backgroundColor: tokens.card }]}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                  <Text style={styles.codeText}>{node.content.replace(/\n$/, '')}</Text>
+                  <Text style={[styles.codeText, { color: tokens.text }]}>
+                    {node.content.replace(/\n$/, '')}
+                  </Text>
                 </ScrollView>
               </View>
             ),
+            // Themed inline: the old static style had NO color — inside table
+            // cells it inherited the library's dark default → dark-on-dark
+            // (the unreadable middle column of the culprit table).
             code_inline: (node) => (
-              <Text key={node.key} style={styles.inlineCode}>
+              <Text
+                key={node.key}
+                style={[
+                  styles.inlineCode,
+                  { color: tokens.text, backgroundColor: 'rgba(127,127,127,0.25)' },
+                ]}
+              >
                 {node.content}
               </Text>
             ),
@@ -516,6 +527,13 @@ function markdownStyles(tokens: ThemeTokens): Record<string, TextStyle | ImageSt
       fontFamily: mono,
     },
     list_item: { marginBottom: 6 },
+    // Sweep the library's remaining defaults so NOTHING inherits its
+    // light-theme palette inside dark tables/skins (all-themes readable):
+    textgroup: { color: tokens.text },
+    em: { color: tokens.text, fontStyle: 'italic' as const },
+    s: { color: tokens.muted, textDecorationLine: 'line-through' as const },
+    link: { color: tokens.accent, textDecorationLine: 'underline' as const },
+    hr: { backgroundColor: tokens.border, height: 1 },
     // Tables: hairline grid + cell padding (agent turns are table-heavy).
     table: {
       borderWidth: StyleSheet.hairlineWidth,
