@@ -15,8 +15,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useRoute, type RouteProp } from '@react-navigation/native';
 import Markdown from 'react-native-markdown-display';
-import SyntaxHighlighter from 'react-native-syntax-highlighter';
-import hljsStyle from 'react-syntax-highlighter/dist/esm/styles/hljs/atelier-dune-dark';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   useChatStore,
@@ -352,21 +350,17 @@ function MessageBubble({ message }: { message: ChatMessage }) {
         <Markdown
           style={markdownStyles(tokens)}
           rules={{
-            // KR-18: syntax-highlighted fenced code blocks
-            fence: (node) => {
-              const lang = (node as typeof node & { sourceInfo?: string }).sourceInfo;
-              return (
-                <ScrollView key={node.key} horizontal showsHorizontalScrollIndicator={false}>
-                  <SyntaxHighlighter
-                    language={(lang || 'plaintext').split(/\s+/)[0]}
-                    style={hljsStyle}
-                    useInlineStyles={false}
-                  >
-                    {node.content.replace(/\n$/, '')}
-                  </SyntaxHighlighter>
+            // KR-18: fenced code blocks — RN-native monospace block in a
+            // horizontal scroll. (The old react-native-syntax-highlighter
+            // chain renders web DOM `code` elements → hard render crash:
+            // "View config getter callback for component `code`".)
+            fence: (node) => (
+              <View key={node.key} style={styles.codeBlock}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <Text style={styles.codeText}>{node.content.replace(/\n$/, '')}</Text>
                 </ScrollView>
-              );
-            },
+              </View>
+            ),
             code_inline: (node) => (
               <Text key={node.key} style={styles.inlineCode}>
                 {node.content}
@@ -440,6 +434,18 @@ const styles = StyleSheet.create({
   },
   inlineCode: {
     fontSize: 14,
+    fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
+  },
+  codeBlock: {
+    borderRadius: 8,
+    backgroundColor: '#16181d',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    marginVertical: 6,
+  },
+  codeText: {
+    fontSize: 13,
+    color: '#e6edf3',
     fontFamily: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }),
   },
   sentImage: {

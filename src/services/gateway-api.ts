@@ -209,10 +209,12 @@ export class GatewayAPI {
 
   /** Get session transcript (KR-18, Phase 3 uses for offline cache). */
   async getSessionMessages(sessionId: string): Promise<SessionMessage[]> {
-    // ⚠️ Wrapper shape unverified: smoke test #4 confirmed token_count per
-    // message but not whether the response is a bare array or {data:[…]}.
-    // Confirm at impl time per §9a and unwrap here — callers see bare array.
-    return this.request<SessionMessage[]>(`/api/sessions/${sessionId}/messages`);
+    // Wire-verified (2026-11-29): GET /api/sessions/{id}/messages returns
+    // {object, session_id, data: [...], pagination:{limit, offset, order:'latest', returned}}
+    // — `order:'latest'` = newest-first. Callers render chronologically
+    // (oldest → newest, non-inverted FlashList), so reverse here.
+    const resp = await this.request<{ data?: SessionMessage[] }>(`/api/sessions/${sessionId}/messages`);
+    return [...(resp.data ?? [])].reverse();
   }
 
   // === Runs (Phase 3 — KR-10, KR-11, KR-14) ===
