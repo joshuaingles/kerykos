@@ -14,7 +14,8 @@ import {
 // keyboard-controller's KAV consumes the IME insets on both platforms.
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useRoute, type RouteProp } from '@react-navigation/native';
 import Markdown from 'react-native-markdown-display';
@@ -140,6 +141,9 @@ export default function ChatScreen() {
   const [modelSupportsVision, setModelSupportsVision] = useState<boolean | null>(null);
   // Read-only context pill in the composer (desktop's model pill).
   const [sessionModel, setSessionModel] = useState<string | null>(null);
+  // New app-created sessions have model:null until their first run — show the
+  // profile's current default model from /api/model/options instead.
+  const [defaultModel, setDefaultModel] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -150,6 +154,7 @@ export default function ChatScreen() {
         ]);
         if (cancelled) return;
         setSessionModel(session.model ?? null);
+        setDefaultModel(typeof options.model === 'string' ? options.model : null);
         setModelSupportsVision(
           session.model
             ? showVisionWarning(session.model, options)
@@ -237,7 +242,7 @@ export default function ChatScreen() {
           sessionId={sessionId}
           activeRun={isRunActive}
           steerSupported={steerSupported}
-          model={sessionModel}
+          model={sessionModel ?? defaultModel}
           // reasoningLevel intentionally not passed yet: the mobile wire has
           // no thinking-level source (/api/model/options carries bare strings;
           // no config endpoint). Future source: runs stream reasoning.available.
@@ -391,6 +396,27 @@ function toChatMessage(m: SessionMessage, index: number): ChatMessage {
   };
 }
 
+/** Pulsing 'thinking' indicator — visible from send until the first delta
+ * arrives (the old placeholder rendered NOTHING, reading as a dead app). */
+function ThinkingIndicator({ color }: { color: string }) {
+  const opacity = useRef(new Animated.Value(0.35)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 0.35, duration: 700, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [opacity]);
+  return (
+    <Animated.Text style={[styles.thinking, { color, opacity }]}>
+      thinking…
+    </Animated.Text>
+  );
+}
+
 // === Message rendering (KR-18) ===
 
 /**
@@ -484,9 +510,7 @@ function MessageBubble({ message }: { message: ChatMessage }) {
           {message.usage.inputTokens} in / {message.usage.outputTokens} out tokens
         </Text>
       )}
-      {message.isStreaming && (
-        <Text style={[styles.streaming, { color: tokens.accent }]} />
-      )}
+      {message.isStreaming && <ThinkingIndicator color={tokens.accent} />}
       {message.error && message.role === 'assistant' && !message.content && (
         <Text style={styles.errorTag}>No response — retry from the composer</Text>
       )}
@@ -616,6 +640,7 @@ const styles = StyleSheet.create({
   jumpToBottomText: { fontSize: 13, fontWeight: '600' },
   usage: { fontSize: 11, marginTop: 6 },
   streaming: { textAlign: 'center', fontSize: 13, paddingBottom: 6 },
+  thinking: { fontSize: 13, fontStyle: 'italic', marginTop: 2 },
   errorTag: { fontSize: 11, color: '#e17055', marginTop: 4 },
   approvalDock: { paddingHorizontal: 12, paddingBottom: 4 },
 });
