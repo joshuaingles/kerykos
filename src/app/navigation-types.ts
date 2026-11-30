@@ -6,6 +6,9 @@ export type RootStackParamList = {
   Main: undefined;
   Chat: { sessionId: string; gatewayId: string };
   SessionDetail: { sessionId: string; gatewayId: string };
+  // Settings sub-pages — pushed over the tab bar (Settings tab = hub menu).
+  SettingsAppearance: undefined;
+  SettingsGateway: undefined;
 };
 
 export type MainTabParamList = {

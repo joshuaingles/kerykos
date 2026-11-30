@@ -13,6 +13,8 @@ import PairingScreen from './PairingScreen';
 import SessionsScreen from './SessionsScreen';
 import AnalyticsScreen from './AnalyticsScreen';
 import SettingsScreen from './SettingsScreen';
+import AppearanceScreen from './settings/AppearanceScreen';
+import GatewayScreen from './settings/GatewayScreen';
 
 // Stack types live in navigation-types.ts (re-exported) so screens can import
 // the TYPE without a runtime import chain into this file (victory-native ESM).
@@ -73,6 +75,11 @@ export function RootNavigator() {
           component={SessionDetailScreen}
           options={{ title: 'Session Detail' }}
         />
+        {/* Settings sub-pages — pushed over Main so the tab bar stays put.
+            headerShown: false — they render the shared ScreenHeader (with
+            back chevron); the native header would double-stack a title. */}
+        <Stack.Screen name="SettingsAppearance" component={AppearanceScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="SettingsGateway" component={GatewayScreen} options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
   );
