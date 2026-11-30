@@ -84,7 +84,8 @@ describe('deriveSessionRow (§2.3 — KR-8 row fields)', () => {
 
   it('source badge: known source mapped; unknown raw passthrough', () => {
     expect(deriveSessionRow(makeSession({ source: 'api_server' }), NOW).sourceBadge).toBe(SOURCE_BADGES['api_server']);
-    expect(deriveSessionRow(makeSession({ source: 'desktop' }), NOW).sourceBadge).toBe('🖥️ Desktop');
+    expect(deriveSessionRow(makeSession({ source: 'desktop' }), NOW).sourceBadge).toBe('Desktop');
+    expect(deriveSessionRow(makeSession({ source: 'local' }), NOW).sourceBadge).toBe('Local');
     expect(deriveSessionRow(makeSession({ source: 'some_new_source' }), NOW).sourceBadge).toBe('some_new_source');
   });
 
@@ -242,6 +243,13 @@ describe('deriveMessagingGroups (Phase 2b — PR-4 per-source sections)', () => 
     }
     expect(typeof SOURCE_BADGES['api_server']).toBe('string');
     expect(typeof SOURCE_BADGES['unknown_badge_source']).toBe('undefined');
+  });
+
+  it('source icon: known sources map to Ionicons glyphs; unknown gets the generic chat glyph', () => {
+    expect(deriveSessionRow(makeSession({ source: 'local' }), NOW).sourceIcon).toBe('terminal-outline');
+    expect(deriveSessionRow(makeSession({ source: 'desktop' }), NOW).sourceIcon).toBe('desktop-outline');
+    expect(deriveSessionRow(makeSession({ source: 'api_server' }), NOW).sourceIcon).toBe('code-slash-outline');
+    expect(deriveSessionRow(makeSession({ source: 'mystery_source' }), NOW).sourceIcon).toBe('chatbubble-ellipses-outline');
   });
 
   it('registry sanity: every KNOWN_PLATFORM_SOURCES member is meant for its own section', () => {

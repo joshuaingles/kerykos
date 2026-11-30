@@ -1,5 +1,9 @@
 import { create } from 'zustand';
+import type { ComponentProps } from 'react';
+import IoniconsDefault from '@expo/vector-icons/Ionicons';
 import type { SessionResponse } from '@/services/gateway-api';
+
+type IonName = ComponentProps<typeof IoniconsDefault>['name'];
 
 export interface SessionRow extends SessionResponse {
   // Derived fields for UI — computed in deriveSessionRow() below and
@@ -7,7 +11,8 @@ export interface SessionRow extends SessionResponse {
   relativeTime: string;   // "2m ago", "1h ago", "yesterday"
   costDisplay: string;    // "$0.0123" or "—" (unknown) — 4dp, matches phase-5 §5.3
   isActive: boolean;      // ended_at === null && within active window
-  sourceBadge: string;    // emoji + label from source field
+  sourceBadge: string;    // label from source field (plain text — icon pairs via sourceIcon)
+  sourceIcon: string;     // Ionicons glyph name for the source (generic chat glyph fallback)
 }
 
 /**
@@ -23,6 +28,7 @@ export function deriveSessionRow(s: SessionResponse, now: number = Date.now() / 
     // matches Hermes' own active-session convention; wire-check at impl).
     isActive: s.ended_at === null && (now - s.last_active) < 900,
     sourceBadge: SOURCE_BADGES[s.source] ?? s.source,
+    sourceIcon: SOURCE_ICONS[s.source] ?? 'chatbubble-ellipses-outline',
   };
 }
 
@@ -45,14 +51,31 @@ export function formatCost(estimated: number | null, actual: number | null): str
   return `$${cost.toFixed(4)}`;                 // matches Phase 5 §5.3 precision
 }
 
-/** KR-8: source badge map — exhaustive over known sources, raw fallback. */
+/** KR-8: source label map — exhaustive over known sources, raw fallback. */
 export const SOURCE_BADGES: Record<string, string> = {
-  api_server: '📱 API',
-  desktop: '🖥️ Desktop',
-  dashboard: '🖥️ Dashboard',
-  cron: '⏰ Cron',
-  cli: '💻 CLI',
-  telegram: '✈️ Telegram',
+  api_server: 'API',
+  desktop: 'Desktop',
+  dashboard: 'Dashboard',
+  cron: 'Cron',
+  cli: 'CLI',
+  local: 'Local',
+  telegram: 'Telegram',
+};
+
+/**
+ * Ionicons glyph per source — rendered in the row's source pill. Generic
+ * chat-bubble fallback for unknown/platform sources without a brand glyph.
+ */
+export const SOURCE_ICONS: Record<string, IonName> = {
+  api_server: 'code-slash-outline',
+  desktop: 'desktop-outline',
+  dashboard: 'desktop-outline',
+  cron: 'time-outline',
+  cli: 'terminal-outline',
+  local: 'terminal-outline',
+  telegram: 'paper-plane-outline',
+  email: 'mail-outline',
+  teams: 'people-outline',
 };
 
 // === Phase 2b — rail grouping (PR-4) ===

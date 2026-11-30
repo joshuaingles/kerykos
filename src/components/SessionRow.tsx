@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/theme/ThemeProvider';
 import type { SessionRow as SessionRowData } from '@/store/sessions';
 
@@ -12,7 +13,17 @@ export function SessionRowItem({ session, onPress, onLongPress }: {
   return (
     <Pressable onPress={() => onPress(session)} onLongPress={() => onLongPress(session)}>
       <View style={[styles.row, { backgroundColor: tokens.card, borderBottomColor: tokens.border }]}>
-        <Text style={styles.badge}>{session.sourceBadge}</Text>
+        {/* Source pill: theme-token colors only — background sits inside the
+            card in both light and dark themes, so the label stays readable
+            under any skin (the old unstyled Text inherited the OS default
+            color: black on dark cards). */}
+        <View
+          style={[styles.badge, { backgroundColor: tokens.background, borderColor: tokens.border }]}
+          accessibilityLabel={`Source: ${session.sourceBadge}`}
+        >
+          <Ionicons name={session.sourceIcon as never} size={12} color={tokens.muted} />
+          <Text style={[styles.badgeText, { color: tokens.muted }]}>{session.sourceBadge}</Text>
+        </View>
         <View style={styles.content}>
           <Text style={[styles.title, { color: tokens.text }]} numberOfLines={1}>
             {session.title}
@@ -48,7 +59,17 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+  },
+  badgeText: {
     fontSize: 12,
+    fontWeight: '600',
   },
   content: {
     flex: 1,

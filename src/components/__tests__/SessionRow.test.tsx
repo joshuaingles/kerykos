@@ -39,7 +39,7 @@ describe('§3.2 SessionRow', () => {
     expect(screen.getByText('Deploy pipeline')).toBeTruthy();
     expect(screen.getByText('claude-sonnet-4')).toBeTruthy();
     expect(screen.getByText('hello there')).toBeTruthy();
-    expect(screen.getByText('📱 API')).toBeTruthy(); // api_server badge
+    expect(screen.getByText('API')).toBeTruthy(); // api_server badge (label; icon renders beside it)
     expect(screen.getByText(/just now|1m ago/)).toBeTruthy(); // last_active 60s ago → relativeTime
     expect(screen.getByText('$0.5000')).toBeTruthy(); // formatCost(0.5, null)
   });
