@@ -320,7 +320,13 @@ function toChatMessage(m: SessionMessage, index: number): ChatMessage {
       ? meta.created_at
       : Date.now();
   const base = {
-    id: typeof meta.id === 'string' ? meta.id : `history:${index}`,
+    // Wire ids are INTEGERS (global, monotonic) — accept string|number.
+    // The page-index fallback MUST NOT be the normal path: index-based ids
+    // collide across pages and mergeMessages then drops genuinely-new
+    // messages as "already known" (2026-11-30 stale-tail bug).
+    id: typeof meta.id === 'string' || typeof meta.id === 'number'
+      ? String(meta.id)
+      : `history:${index}`,
     // Wire note: epoch-seconds vs ms unverified per §9a — normalize.
     timestamp: rawTs < 1e12 ? rawTs * 1000 : rawTs,
     isStreaming: false,
