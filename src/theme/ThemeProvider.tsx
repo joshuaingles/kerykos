@@ -1,7 +1,7 @@
 import { useColorScheme } from 'react-native';
 import { useCallback, createContext, useContext, useMemo, useState } from 'react';
 import type { PropsWithChildren } from 'react';
-import { getTheme } from './themes';
+import { getTheme, THEMES } from './themes';
 import type { ThemeMode, ThemeTokens } from './tokens';
 import { getSetting, setSetting } from '@/services/storage';
 
@@ -29,15 +29,19 @@ export function resolveTokens(themeName: string, mode: ThemeMode, systemScheme: 
   return effectiveDark ? t.dark : t.light;
 }
 
-/** Active theme name, migrating the pre-desktop-parity 'theme.skin' key. */
+/** Active theme name. Migrates the pre-desktop-parity 'theme.skin' key — but
+ * only to a name that EXISTS in THEMES (legacy values like 'default' don't);
+ * anything unresolved snaps to the default preset so the picker always shows
+ * a selection. */
 function loadThemeName(): string {
-  const name = getSetting<string | null>('theme.name', null);
-  if (name) return name;
+  const stored = getSetting<string | null>('theme.name', null);
+  if (stored && THEMES.some((t) => t.name === stored)) return stored;
   const legacySkin = getSetting<string | null>('theme.skin', null);
-  if (legacySkin) {
+  if (legacySkin && THEMES.some((t) => t.name === legacySkin)) {
     setSetting('theme.name', legacySkin);
     return legacySkin;
   }
+  setSetting('theme.name', 'nous');
   return 'nous';
 }
 
