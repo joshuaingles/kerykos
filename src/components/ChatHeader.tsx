@@ -6,11 +6,14 @@ import { computeDisplayCost } from '@/analytics/cost-enrichment';
 
 interface ChatHeaderProps {
   title: string;
-  model: string;
   cost: string;
 }
 
-export default function ChatHeader({ title, model, cost }: ChatHeaderProps) {
+/**
+ * Session title only (2026-11-30 user note) - the model moved out of the
+ * header into the composer's read-only context pill; cost stays.
+ */
+export default function ChatHeader({ title, cost }: ChatHeaderProps) {
   const { tokens } = useTheme();
   return (
     <View style={styles.row}>
@@ -18,15 +21,13 @@ export default function ChatHeader({ title, model, cost }: ChatHeaderProps) {
         {title}
       </Text>
       <Text style={{ color: tokens.muted }}>·</Text>
-      <Text style={{ color: tokens.muted }}>{model}</Text>
-      <Text style={{ color: tokens.muted }}>·</Text>
       <Text style={{ color: tokens.muted }}>{cost}</Text>
     </View>
   );
 }
 
 /**
- * Phase 5 §5.5 — live per-session cost header (KR-19).
+ * Phase 5 §5.5 - live per-session cost header (KR-19).
  * Reads the session row from the sessions store and pricing from the
  * analytics store's pricingCache; computes display cost with enrichment.
  */
@@ -35,14 +36,13 @@ export function LiveChatHeader({ sessionId, gatewayId }: { sessionId: string; ga
   const pricing = useAnalyticsStore(s => s.getModelPricing(session?.model));
 
   if (!session) {
-    return <ChatHeader title="Chat" model="—" cost="—" />;
+    return <ChatHeader title="Chat" cost="—" />;
   }
 
   const { display, isUnknown } = computeDisplayCost(session, pricing);
   return (
     <ChatHeader
       title={session.title}
-      model={session.model}
       cost={isUnknown ? '—' : display}
     />
   );

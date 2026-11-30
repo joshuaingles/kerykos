@@ -144,8 +144,9 @@ export function ChatComposer({
 
       {/* Row 2 - attach + input + primary */}
       <View style={styles.barRow}>
-        <Pressable onPress={() => void handlePickImage()} style={styles.attachButton} accessibilityLabel="Attach image">
-          <Ionicons name="image-outline" size={22} color={tokens.accent} />
+        <Pressable onPress={() => void handlePickImage()} style={styles.attachButton} accessibilityLabel="Attach">
+          {/* Desktop-model plus: image pick today; attach menu expands later */}
+          <Ionicons name="add" size={24} color={tokens.accent} />
         </Pressable>
 
         <View style={{ flex: 1 }}>

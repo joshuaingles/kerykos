@@ -211,7 +211,7 @@ describe('§3.1 ChatComposer (desktop-modeled morphing primary)', () => {
     const attachImage = async (screen: Screen): Promise<Screen> => {
       pickImageForChat.mockResolvedValueOnce(DATA_URL);
       await act(async () => {
-        await fireEvent.press(screen.getByLabelText('Attach image'));
+        await fireEvent.press(screen.getByLabelText('Attach'));
       });
       return screen;
     };
@@ -239,7 +239,7 @@ describe('§3.1 ChatComposer (desktop-modeled morphing primary)', () => {
       pickImageForChat.mockResolvedValueOnce(null);
 
       await act(async () => {
-        await fireEvent.press(screen.getByLabelText('Attach image'));
+        await fireEvent.press(screen.getByLabelText('Attach'));
       });
 
       expect(screen.queryByLabelText('Remove image')).toBeNull();

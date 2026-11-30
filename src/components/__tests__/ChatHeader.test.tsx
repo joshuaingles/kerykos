@@ -47,15 +47,17 @@ describe('§3.6 ChatHeader / LiveChatHeader', () => {
     const screen: Screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" gatewayId="gw1" />);
 
     expect(screen.getByText('Test Session')).toBeTruthy();
-    expect(screen.getByText('claude-sonnet-4')).toBeTruthy();
     expect(screen.getByText('$0.0105')).toBeTruthy();
+    // Model no longer renders in the header (2026-11-30) — it lives in the
+    // composer's read-only context pill.
+    expect(screen.queryByText('claude-sonnet-4')).toBeNull();
   });
 
   it('unknown session → fallback "Chat · — · —" (§3.6 test 2)', async () => {
     const screen = await renderThemeProvider(<LiveChatHeader sessionId="nope" gatewayId="gw1" />);
 
     expect(screen.getByText('Chat')).toBeTruthy();
-    expect(screen.getAllByText('—')).toHaveLength(2);
+    expect(screen.getAllByText('—')).toHaveLength(1);
   });
 
   it('isUnknown gate — session exists, cost unknown (0 + no pricing) → "—" not "$0.0000"', async () => {
@@ -83,6 +85,6 @@ describe('§3.6 ChatHeader / LiveChatHeader', () => {
     const screen = await renderThemeProvider(<LiveChatHeader sessionId="sess_1" gatewayId="gw1" />);
 
     expect(screen.getByText('Test Session')).toBeTruthy();
-    expect(screen.getAllByText('·')).toHaveLength(2); // separators
+    expect(screen.getAllByText('·')).toHaveLength(1); // separator
   });
 });
