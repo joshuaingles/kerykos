@@ -17,8 +17,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
-import { useFocusEffect, useRoute, type RouteProp } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import Markdown from 'react-native-markdown-display';
+import { Alert } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   useChatStore,
@@ -38,6 +39,8 @@ import { useScrollBehavior } from '@/hooks/useScrollBehavior';
 import { useForegroundSync } from '@/hooks/useForegroundSync';
 import type { SessionMessage } from '@/services/gateway-api';
 import type { RootStackParamList } from './navigation';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useSessionsStore } from '@/store/sessions';
 import type { ThemeTokens } from '@/theme/tokens';
 
 type ChatRoute = RouteProp<RootStackParamList, 'Chat'>;
@@ -46,6 +49,7 @@ const EMPTY: ChatMessage[] = [];
 
 export default function ChatScreen() {
   const route = useRoute<ChatRoute>();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const { sessionId, gatewayId } = route.params;
   const { tokens } = useTheme();
   const runsManager = useServices().runsManager;
@@ -141,6 +145,9 @@ export default function ChatScreen() {
   const [modelSupportsVision, setModelSupportsVision] = useState<boolean | null>(null);
   // Read-only context pill in the composer (desktop's model pill).
   const [sessionModel, setSessionModel] = useState<string | null>(null);
+  // Ownership: only sessions created by this API-server runtime accept runs;
+  // desktop/TUI-owned sessions 409 on send (wire-verified 2026-11-30).
+  const [apiOwned, setApiOwned] = useState<boolean | null>(null);
   // New app-created sessions have model:null until their first run — show the
   // profile's current default model from /api/model/options instead.
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
@@ -154,6 +161,7 @@ export default function ChatScreen() {
         ]);
         if (cancelled) return;
         setSessionModel(session.model ?? null);
+        setApiOwned(session.source === 'api_server');
         setDefaultModel(typeof options.model === 'string' ? options.model : null);
         setModelSupportsVision(
           session.model
@@ -194,6 +202,24 @@ export default function ChatScreen() {
   const handleSendImage = useCallback(async (text: string, dataUrl: string) => {
     await runsManager.sendImageMessage(gatewayId, sessionId, text, dataUrl);
   }, [gatewayId, sessionId, runsManager]);
+
+  // Gap 3 workaround: "Continue on phone" — fork the desktop-owned session
+  // (fork carries the full history + model, is API-owned => writable) and
+  // open it in place of the read-only original.
+  const [forking, setForking] = useState(false);
+  const handleContinueOnPhone = useCallback(async () => {
+    if (forking) return;
+    setForking(true);
+    try {
+      const fork = await api.forkSession(sessionId);
+      useSessionsStore.getState().upsertSessions(gatewayId, [fork]);
+      navigation.replace('Chat', { sessionId: fork.id, gatewayId });
+    } catch (err) {
+      Alert.alert('Could not fork session', (err as Error).message);
+    } finally {
+      setForking(false);
+    }
+  }, [api, sessionId, gatewayId, navigation, forking]);
 
   return (
     <SafeAreaView
@@ -237,6 +263,23 @@ export default function ChatScreen() {
           </View>
         )}
 
+        {apiOwned === false ? (
+          <View style={[styles.continueBar, { borderColor: tokens.border, backgroundColor: tokens.card }]}>
+            <Text style={[styles.continueText, { color: tokens.muted }]}>
+              This session was started on the desktop — the gateway only accepts replies into app-created sessions.
+            </Text>
+            <Pressable
+              onPress={() => void handleContinueOnPhone()}
+              disabled={forking}
+              style={[styles.continueButton, { backgroundColor: tokens.accent }]}
+              accessibilityLabel="Fork and continue on phone"
+            >
+              <Text style={[styles.continueButtonText, { color: tokens.background }]}>
+                {forking ? 'Forking…' : 'Fork & continue here'}
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
         <ChatComposer
           key={sessionId}
           sessionId={sessionId}
@@ -252,6 +295,7 @@ export default function ChatScreen() {
           onSendImage={(t, url) => void handleSendImage(t, url)}
           modelSupportsVision={modelSupportsVision}
         />
+        )}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -643,4 +687,17 @@ const styles = StyleSheet.create({
   thinking: { fontSize: 13, fontStyle: 'italic', marginTop: 2 },
   errorTag: { fontSize: 11, color: '#e17055', marginTop: 4 },
   approvalDock: { paddingHorizontal: 12, paddingBottom: 4 },
+  continueBar: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  continueText: { fontSize: 13, lineHeight: 18 },
+  continueButton: {
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  continueButtonText: { fontSize: 14, fontWeight: '600' },
 });
