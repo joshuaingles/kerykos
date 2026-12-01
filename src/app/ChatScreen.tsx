@@ -289,10 +289,19 @@ export default function ChatScreen() {
           // reasoningLevel intentionally not passed yet: the mobile wire has
           // no thinking-level source (/api/model/options carries bare strings;
           // no config endpoint). Future source: runs stream reasoning.available.
-          onSend={(t) => void handleSend(t)}
+          onSend={(t) => handleSend(t).catch(() => {
+            // sendMessage already surfaces the failure on the placeholder;
+            // swallow here so the rejection never red-boxes.
+          })}
           onSteer={handleSteer}
-          onHalt={() => void runsManager.stop(gatewayId, sessionId)}
-          onSendImage={(t, url) => void handleSendImage(t, url)}
+          onHalt={() =>
+            runsManager.stop(gatewayId, sessionId).catch((err) =>
+              Alert.alert('Stop failed', (err as Error).message),
+            )
+          }
+          onSendImage={(t, url) => handleSendImage(t, url).catch(() => {
+            // sendImageMessage surfaces failures on the placeholder
+          })}
           modelSupportsVision={modelSupportsVision}
         />
         )}

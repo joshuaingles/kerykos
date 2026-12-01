@@ -18,6 +18,7 @@ import {
 import { SessionSyncEngine } from '@/services/session-sync';
 import type { JobRecord } from '@/services/gateway-api';
 import { useSessionActions } from '@/hooks/useSessionActions';
+import { SessionActionSheet, type SessionAction } from '@/components/SessionActionSheet';
 import { useForegroundSync } from '@/hooks/useForegroundSync';
 import {
   getPinOrder,
@@ -202,7 +203,10 @@ export default function SessionsScreen() {
         {
           text: 'Delete',
           style: 'destructive',
-          onPress: () => void deleteSession(session.id),
+          onPress: () =>
+            deleteSession(session.id).catch((err) =>
+              Alert.alert('Delete failed', (err as Error).message),
+            ),
         },
       ]);
     },
@@ -248,43 +252,63 @@ export default function SessionsScreen() {
     [activeGatewayId],
   );
 
+  // Bottom-sheet menu (replaces Alert.alert — Android caps native alerts at
+  // 3 buttons, which silently truncated Delete + Cancel off the menu).
+  const [menuSession, setMenuSession] = useState<SessionRowType | null>(null);
+  const menuActions = useMemo((): SessionAction[] => {
+    const session = menuSession;
+    if (!session) return [];
+    const actions: SessionAction[] = [
+      {
+        icon: session.pinned ? 'star-outline' : 'star',
+        label: session.pinned ? 'Unpin' : 'Pin',
+        onPress: () => applyPin(session, !session.pinned),
+      },
+      {
+        icon: 'information-circle-outline',
+        label: 'View Details',
+        onPress: () => {
+          if (activeGatewayId) {
+            navigation.navigate('SessionDetail', { sessionId: session.id, gatewayId: activeGatewayId });
+          }
+        },
+      },
+      { icon: 'create-outline', label: 'Rename', onPress: () => promptRename(session) },
+      {
+        icon: 'git-branch-outline',
+        label: 'Fork',
+        onPress: () => {
+          forkSession(session.id).catch((err) =>
+            Alert.alert('Fork failed', (err as Error).message),
+          );
+        },
+      },
+      {
+        icon: 'trash-outline',
+        label: 'Delete',
+        destructive: true,
+        onPress: () => confirmDelete(session),
+      },
+    ];
+    if (session.pinned && activeGatewayId) {
+      const order = getPinOrder(activeGatewayId);
+      const idx = order.indexOf(session.id);
+      let insertAt = 1;
+      if (idx > 0) {
+        actions.splice(insertAt++, 0, { icon: 'chevron-up', label: 'Move Pin Up', onPress: () => movePinned(session, -1) });
+      }
+      if (idx !== -1 && idx < order.length - 1) {
+        actions.splice(insertAt, 0, { icon: 'chevron-down', label: 'Move Pin Down', onPress: () => movePinned(session, 1) });
+      }
+    }
+    return actions;
+  }, [menuSession, applyPin, navigation, promptRename, forkSession, confirmDelete, movePinned, activeGatewayId]);
+
   const showContextMenu = useCallback(
     (session: SessionRowType) => {
-      const buttons: { text: string; onPress?: () => void; style?: 'cancel' | 'destructive' }[] = [
-        { text: session.pinned ? 'Unpin' : 'Pin', onPress: () => applyPin(session, !session.pinned) },
-      ];
-      if (session.pinned && activeGatewayId) {
-        const order = getPinOrder(activeGatewayId);
-        const idx = order.indexOf(session.id);
-        if (idx > 0) {
-          buttons.push({ text: 'Move Pin Up', onPress: () => movePinned(session, -1) });
-        }
-        if (idx !== -1 && idx < order.length - 1) {
-          buttons.push({ text: 'Move Pin Down', onPress: () => movePinned(session, 1) });
-        }
-      }
-      buttons.push(
-        {
-          text: 'View Details',
-          onPress: () => {
-            if (activeGatewayId) {
-              navigation.navigate('SessionDetail', { sessionId: session.id, gatewayId: activeGatewayId });
-            }
-          },
-        },
-        { text: 'Rename (KR-7)', onPress: () => promptRename(session) },
-        {
-          text: 'Fork (KR-7)',
-          onPress: () => {
-            void forkSession(session.id);
-          },
-        },
-        { text: 'Delete (KR-7)', style: 'destructive', onPress: () => confirmDelete(session) },
-        { text: 'Cancel', style: 'cancel' },
-      );
-      Alert.alert(session.title, undefined, buttons);
+      setMenuSession(session);
     },
-    [navigation, activeGatewayId, promptRename, forkSession, confirmDelete, applyPin, movePinned],
+    [],
   );
 
   const newSession = useCallback(() => {
@@ -552,6 +576,13 @@ export default function SessionsScreen() {
           </Text>
         </Pressable>
       </View>
+
+      <SessionActionSheet
+        visible={menuSession !== null}
+        title={menuSession?.title ?? ''}
+        actions={menuActions}
+        onClose={() => setMenuSession(null)}
+      />
     </SafeAreaView>
   );
 }
