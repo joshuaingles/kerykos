@@ -52,7 +52,7 @@ export class RunsManager {
    * Send a message (KR-10).
    * Creates a run with idempotency key and starts SSE stream.
    */
-  async sendMessage(gatewayId: string, sessionId: string, content: string): Promise<void> {
+  async sendMessage(gatewayId: string, sessionId: string, content: string, model?: string): Promise<void> {
     const store = this.store;
     const idempotencyKey = uuidv4();
     const userMessageId = uuidv4();
@@ -84,7 +84,9 @@ export class RunsManager {
       // retries reuse the SAME idempotency key → replay, not duplicate (KR-10).
       const { run_id } = await this.retryWithBackoff(() =>
         api.createRun(
-          { input: content, session_id: sessionId },
+          // Wire-verified 2026-11-30: run-create accepts a per-run model
+          // override (PATCH /api/sessions/:id {model} does not).
+          model ? { input: content, session_id: sessionId, model } : { input: content, session_id: sessionId },
           idempotencyKey,
           this.echoHeaders(gatewayId, sessionId),
         ),

@@ -34,6 +34,7 @@ import { showVisionWarning } from '@/services/vision';
 import { v4 as uuidv4 } from 'uuid';
 import { ApprovalCard } from '@/components/ApprovalCard';
 import { ChatComposer } from '@/components/ChatComposer';
+import { ModelPickerSheet } from '@/components/ModelPickerSheet';
 import { ToolActivityCard, ToolResultCard } from '@/components/ToolActivityCard';
 import { useScrollBehavior } from '@/hooks/useScrollBehavior';
 import { useForegroundSync } from '@/hooks/useForegroundSync';
@@ -151,6 +152,11 @@ export default function ChatScreen() {
   // New app-created sessions have model:null until their first run — show the
   // profile's current default model from /api/model/options instead.
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
+  // Per-run model override (POST /v1/runs {model}; wire-verified). null =
+  // follow the session/default. Component-scoped for now, not persisted.
+  const [modelOverride, setModelOverride] = useState<string | null>(null);
+  const [modelModels, setModelModels] = useState<string[]>([]);
+  const [pickerOpen, setPickerOpen] = useState(false);
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -163,6 +169,10 @@ export default function ChatScreen() {
         setSessionModel(session.model ?? null);
         setApiOwned(session.source === 'api_server');
         setDefaultModel(typeof options.model === 'string' ? options.model : null);
+        // Current provider's model list for the picker (bare strings on wire).
+        const curProvider = (options.providers as { slug?: string; is_current?: boolean; models?: unknown[] }[] | undefined)?.find((p) => p.is_current);
+        const names = (curProvider?.models ?? []).filter((m): m is string => typeof m === 'string');
+        setModelModels(names);
         setModelSupportsVision(
           session.model
             ? showVisionWarning(session.model, options)
@@ -187,11 +197,11 @@ export default function ChatScreen() {
     // Idle only — mid-run steer/queue/halt are owned by the composer
     // (morphing primary + ghost buttons, 2026-11-30 pass).
     if (transport === 'runs') {
-      await runsManager.sendMessage(gatewayId, sessionId, text);
+      await runsManager.sendMessage(gatewayId, sessionId, text, modelOverride ?? undefined);
     } else {
       await sendViaSessionChatFallback(api, sessionId, text);
     }
-  }, [transport, gatewayId, sessionId, runsManager, api]);
+  }, [transport, gatewayId, sessionId, runsManager, api, modelOverride]);
 
   // KR-14: mid-run steering — separate from send (composer Steer ghost)
   const handleSteer = useCallback((text: string) => {
@@ -263,6 +273,14 @@ export default function ChatScreen() {
           </View>
         )}
 
+        <ModelPickerSheet
+          visible={pickerOpen}
+          models={modelModels}
+          current={modelOverride}
+          defaultModel={defaultModel}
+          onSelect={(m) => setModelOverride(m)}
+          onClose={() => setPickerOpen(false)}
+        />
         {apiOwned === false ? (
           <View style={[styles.continueBar, { borderColor: tokens.border, backgroundColor: tokens.card }]}>
             <Text style={[styles.continueText, { color: tokens.muted }]}>
@@ -285,7 +303,8 @@ export default function ChatScreen() {
           sessionId={sessionId}
           activeRun={isRunActive}
           steerSupported={steerSupported}
-          model={sessionModel ?? defaultModel}
+          model={modelOverride ?? sessionModel ?? defaultModel}
+          onModelPress={() => setPickerOpen(true)}
           // reasoningLevel intentionally not passed yet: the mobile wire has
           // no thinking-level source (/api/model/options carries bare strings;
           // no config endpoint). Future source: runs stream reasoning.available.

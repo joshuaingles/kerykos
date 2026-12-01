@@ -83,6 +83,11 @@ export const SOURCE_ICONS: Record<string, IonName> = {
 /** Sources that stay in the MAIN Sessions list (not platform sections). */
 export const NON_SESSION_SOURCES = new Set([
   'api_server', 'desktop', 'dashboard', 'cli',
+  // 'local' = sessions started in a local Hermes runtime UI (desktop Home /
+  // CLI) — they belong in the main Sessions list, not their own collapsible
+  // section (2026-12-01 user report: desktop-Home sessions landed under a
+  // confusing "Local" section).
+  'local',
 ]);
 
 /**

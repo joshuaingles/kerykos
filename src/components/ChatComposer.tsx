@@ -37,6 +37,8 @@ export type ChatComposerProps = {
   onSendImage: (text: string, dataUrl: string) => void;
   /** null = unknown; derived from /api/model/options vision metadata (KR-17). */
   modelSupportsVision?: boolean | null;
+  /** Present => the pill is tappable and opens the model picker. */
+  onModelPress?: () => void;
 };
 
 /**
@@ -57,6 +59,7 @@ export function ChatComposer({
   onHalt,
   onSendImage,
   modelSupportsVision,
+  onModelPress,
 }: ChatComposerProps) {
   const { tokens } = useTheme();
   // Draft restore is keyed by remount in ChatScreen (key={sessionId}) - the
@@ -120,12 +123,18 @@ export function ChatComposer({
       {/* Row 1 - context pills (desktop model/reasoning pills, read-only) */}
       <View style={styles.contextRow}>
         {model ? (
-          <View style={[styles.pill, { borderColor: tokens.border, backgroundColor: tokens.background }]}>
+          <Pressable
+            onPress={onModelPress}
+            disabled={!onModelPress}
+            style={[styles.pill, { borderColor: tokens.border, backgroundColor: tokens.background }]}
+            accessibilityLabel={onModelPress ? 'Change model' : 'Session model'}
+          >
             <Ionicons name="hardware-chip-outline" size={12} color={tokens.muted} />
             <Text style={[styles.pillText, { color: tokens.muted }]} numberOfLines={1}>
               {model}
             </Text>
-          </View>
+            {onModelPress && <Ionicons name="chevron-down" size={12} color={tokens.muted} />}
+          </Pressable>
         ) : null}
         {reasoningLevel ? (
           <View style={[styles.pill, { borderColor: tokens.border, backgroundColor: tokens.background }]}>
