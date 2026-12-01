@@ -112,8 +112,11 @@ export default function SessionsScreen() {
     try {
       const maxLastActive = (s: { last_active: number }) => s.last_active;
       if (!syncedGateways.current.has(activeGatewayId)) {
-        const total = await engine.fullSync((batch) => upsertSessions(activeGatewayId, batch));
-        void total;
+        // Reconcile on full sync: prune local rows the server no longer
+        // returns (server-side deletes / deletions from other clients —
+        // deltas never carry deletions, so stale rows would live forever).
+        const { serverIds } = await engine.fullSync((batch) => upsertSessions(activeGatewayId, batch));
+        useSessionsStore.getState().pruneSessions(activeGatewayId, serverIds);
         syncedGateways.current.add(activeGatewayId);
       } else {
         const watermark = lastSyncWatermark.get(activeGatewayId) ?? 0;

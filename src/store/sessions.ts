@@ -156,6 +156,7 @@ interface SessionsState {
   // Actions (gatewayId-scoped)
   upsertSessions: (gatewayId: string, sessions: SessionResponse[]) => void;
   removeSession: (gatewayId: string, id: string) => void;
+  pruneSessions: (gatewayId: string, keepIds: Set<string>) => void;
   wipeGateway: (gatewayId: string) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
@@ -196,6 +197,23 @@ export const useSessionsStore = create<SessionsState>((set, get) => ({
     next.delete(id);
     const outer = new Map(state.sessions);
     outer.set(gatewayId, next);
+    return { sessions: outer };
+  }),
+
+  // Full-sync reconciliation: drop rows the server no longer returns.
+  // Server-side deletes / deletions from other clients never appear in the
+  // upsert delta, so without this stale rows live forever (2026-12-01:
+  // wire-deleted probe sessions kept rendering after pull-to-refresh).
+  pruneSessions: (gatewayId, keepIds) => set((state) => {
+    const scope = state.sessions.get(gatewayId);
+    if (!scope) return state;
+    const pruned = new Map(scope);
+    for (const id of pruned.keys()) {
+      if (!keepIds.has(id)) pruned.delete(id);
+    }
+    if (pruned.size === scope.size) return state;
+    const outer = new Map(state.sessions);
+    outer.set(gatewayId, pruned);
     return { sessions: outer };
   }),
 

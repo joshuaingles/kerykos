@@ -13,10 +13,14 @@ export class SessionSyncEngine {
    * Paging subtlety (api-surface.md): has_more counts only non-pinned rows;
    * pinned sessions are back-filled past the limit.
    * Robust sync: page until short page PLUS one extra query including archived.
+   * Returns the set of ALL session ids seen on the server — the caller
+   * reconciles (prunes local rows deleted elsewhere: deletions never appear
+   * in the upsert delta, so without pruning stale rows live forever).
    */
-  async fullSync(onBatch: (sessions: SessionResponse[]) => void): Promise<number> {
+  async fullSync(onBatch: (sessions: SessionResponse[]) => void): Promise<{ total: number; serverIds: Set<string> }> {
     let offset = 0;
     let total = 0;
+    const serverIds = new Set<string>();
 
     // Main pagination loop
     while (true) {
@@ -25,6 +29,7 @@ export class SessionSyncEngine {
         offset,
       });
 
+      for (const s of resp.data) serverIds.add(s.id);
       onBatch(resp.data);
       total += resp.data.length;
       offset += resp.data.length;
@@ -43,13 +48,14 @@ export class SessionSyncEngine {
         offset: archOffset,
         includeArchived: true,
       });
+      for (const s of resp.data) serverIds.add(s.id);
       onBatch(resp.data);
       total += resp.data.length;
       archOffset += resp.data.length;
       if (resp.data.length < this.pageSize) break;
     }
 
-    return total;
+    return { total, serverIds };
   }
 
   /**

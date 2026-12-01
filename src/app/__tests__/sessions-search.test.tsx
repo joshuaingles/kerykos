@@ -162,7 +162,18 @@ describe('SessionsScreen search (Phase 2b — PR-6)', () => {
     resetMMKV();
     resetSecureStore();
     jest.clearAllMocks();
-    mockListSessions.mockResolvedValue({ object: 'list', data: [], has_more: false });
+    // Return the SEEDED rows: fullSync now reconciles (prunes local rows absent
+// from the server listing), so an empty mock would wipe the seeded store.
+// Strip the derived fields — the wire returns SessionResponse-shaped rows.
+const DERIVED_FIELDS = ['relativeTime', 'costDisplay', 'isActive', 'sourceBadge', 'sourceIcon'];
+mockListSessions.mockImplementation(() => {
+  const rows = Array.from(useSessionsStore.getState().sessions.get(GW)?.values() ?? []);
+  const wire = rows.map((r) => {
+    const { relativeTime: _rt, costDisplay: _cd, isActive: _ia, sourceBadge: _sb, sourceIcon: _si, ...wireRow } = r;
+    return wireRow;
+  });
+  return Promise.resolve({ object: 'list', data: wire, has_more: false });
+});
     mockListJobs.mockResolvedValue({ jobs: [makeJob()] });
     useGatewayStore.setState({
       gateways: [makeGateway()],

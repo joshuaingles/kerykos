@@ -85,7 +85,8 @@ describe('SessionSyncEngine (KR-6 pagination)', () => {
     const mainCalls = calls.filter(c => !c.includeArchived);
     expect(mainCalls).toHaveLength(3);
     expect(mainCalls.map(c => c.offset)).toEqual([0, 200, 400]);
-    expect(total).toBe(450);
+    expect(total.total).toBe(450);
+    expect(total.serverIds).toBeInstanceOf(Set);
     expect(batches.reduce((n, b) => n + b.length, 0)).toBe(450);
     // 3 main + 1 terminating empty archived-pass call
     expect(listSessions).toHaveBeenCalledTimes(4);
@@ -104,7 +105,7 @@ describe('SessionSyncEngine (KR-6 pagination)', () => {
     expect(archCalls).toHaveLength(1); // 5-item page is short → pass terminates
     expect(archCalls[0]?.includeArchived).toBe(true);
     expect(archCalls[0]?.offset).toBe(0);
-    expect(total).toBe(205); // 200 main + 5 archived
+    expect(total.total).toBe(205); // 200 main + 5 archived
     expect(batches.some(b => b.some(s => s.archived))).toBe(true);
   });
 
