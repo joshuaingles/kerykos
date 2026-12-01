@@ -171,7 +171,9 @@ export class GatewayAPI {
   async forkSession(sessionId: string): Promise<SessionResponse> {
     const resp = await this.request<{ object: string; session: SessionResponse }>(
       `/api/sessions/${sessionId}/fork`,
-      { method: 'POST' },
+      // The gateway rejects bodyless POSTs here with 400 Invalid JSON
+      // (wire-verified 2026-12-01) — send an empty object.
+      { method: 'POST', body: '{}' },
     );
     return resp.session;
   }
@@ -308,6 +310,7 @@ export class GatewayAPI {
   async stopRun(runId: string): Promise<{ status: string }> {
     return this.request(`/v1/runs/${runId}/stop`, {
       method: 'POST',
+      body: '{}', // belt-and-braces: the gateway 400s some bodyless POSTs
     });
   }
 
