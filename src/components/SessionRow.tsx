@@ -13,30 +13,20 @@ export function SessionRowItem({ session, onPress, onLongPress }: {
   return (
     <Pressable onPress={() => onPress(session)} onLongPress={() => onLongPress(session)}>
       <View style={[styles.row, { backgroundColor: tokens.card, borderBottomColor: tokens.border }]}>
-        {/* Source pill: theme-token colors only — background sits inside the
-            card in both light and dark themes, so the label stays readable
-            under any skin (the old unstyled Text inherited the OS default
-            color: black on dark cards). */}
-        <View
-          style={[styles.badge, { backgroundColor: tokens.background, borderColor: tokens.border }]}
-          accessibilityLabel={`Source: ${session.sourceBadge}`}
-        >
-          <Ionicons name={session.sourceIcon as never} size={12} color={tokens.muted} />
-          <Text style={[styles.badgeText, { color: tokens.muted }]}>{session.sourceBadge}</Text>
+        {/* Option A (2026-12-02): icon-only source slot — FIXED width so the
+            title starts at the same x on every row regardless of source name
+            ("Home/CLI" vs "API" pushed titles around). The source NAME moves
+            into the model meta line below the title. */}
+        <View style={styles.sourceSlot} accessibilityLabel={`Source: ${session.sourceBadge}`}>
+          <Ionicons name={session.sourceIcon as never} size={16} color={tokens.muted} />
         </View>
-        {session.isFork && (
-          <View
-            style={[styles.badge, { backgroundColor: tokens.background, borderColor: tokens.border }]}
-            accessibilityLabel="Forked session"
-          >
-            <Ionicons name="git-branch" size={12} color={tokens.accent} />
-          </View>
-        )}
         <View style={styles.content}>
           <Text style={[styles.title, { color: tokens.text }]} numberOfLines={1}>
             {session.title}
           </Text>
-          <Text style={[styles.model, { color: tokens.muted }]}>{session.model}</Text>
+          <Text style={[styles.model, { color: tokens.muted }]} numberOfLines={1}>
+            {[session.model, session.sourceBadge].filter(Boolean).join(' · ')}
+          </Text>
           <Text style={[styles.preview, { color: tokens.muted }]} numberOfLines={1}>
             {session.preview}
           </Text>
@@ -44,6 +34,13 @@ export function SessionRowItem({ session, onPress, onLongPress }: {
         <View style={styles.meta}>
           <Text style={[styles.time, { color: tokens.muted }]}>{session.relativeTime}</Text>
           <View style={styles.metaBottom}>
+            {/* Fork marker lives in the trailing meta column — leading
+                elements vary by row and must not shift the title column. */}
+            {session.isFork && (
+              <View accessibilityLabel="Forked session">
+                <Ionicons name="git-branch" size={12} color={tokens.accent} />
+              </View>
+            )}
             {session.isActive && (
               <View style={[styles.dot, { backgroundColor: tokens.success }]} />
             )}
@@ -66,18 +63,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 10,
   },
-  badge: {
-    flexDirection: 'row',
+  sourceSlot: {
+    width: 26,                // fixed: alignment column for the icon
     alignItems: 'center',
-    gap: 4,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 6,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
   },
-  badgeText: {
-    fontSize: 12,
-    fontWeight: '600',
+  forkBadge: {
+    width: 26,
+    alignItems: 'center',
   },
   content: {
     flex: 1,

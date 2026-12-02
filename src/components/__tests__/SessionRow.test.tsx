@@ -37,9 +37,11 @@ describe('§3.2 SessionRow', () => {
     const screen = await renderRow(session);
 
     expect(screen.getByText('Deploy pipeline')).toBeTruthy();
-    expect(screen.getByText('claude-sonnet-4')).toBeTruthy();
     expect(screen.getByText('hello there')).toBeTruthy();
-    expect(screen.getByText('API')).toBeTruthy(); // api_server badge (label; icon renders beside it)
+    // Option A: icon-only source slot; the source NAME renders joined in the
+    // model meta line ("model · Source").
+    expect(screen.getByLabelText('Source: API')).toBeTruthy();
+    expect(screen.getByText('claude-sonnet-4 · API')).toBeTruthy();
     expect(screen.getByText(/just now|1m ago/)).toBeTruthy(); // last_active 60s ago → relativeTime
     expect(screen.getByText('$0.5000')).toBeTruthy(); // formatCost(0.5, null)
   });
@@ -80,10 +82,17 @@ describe('§3.2 SessionRow', () => {
     expect(screen.getByText('—')).toBeTruthy();
   });
 
-  it('unknown source → raw passthrough badge', async () => {
+  it('unknown source → raw passthrough in the meta line + a11y slot', async () => {
     const session = rowOf({ source: 'mystery_source' });
     const screen = await renderRow(session);
 
-    expect(screen.getByText('mystery_source')).toBeTruthy();
+    expect(screen.getByLabelText('Source: mystery_source')).toBeTruthy();
+    expect(screen.getByText(/mystery_source/)).toBeTruthy(); // passthrough in meta line
+  });
+
+  it('forked row renders the branch glyph in the meta column (2026-12-02)', async () => {
+    const forked = rowOf({ parent_session_id: 'parent-1' });
+    const screen = await renderRow(forked);
+    expect(screen.getByLabelText('Forked session')).toBeTruthy();
   });
 });
