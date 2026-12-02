@@ -4,12 +4,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/theme/ThemeProvider';
 import type { SessionRow as SessionRowData } from '@/store/sessions';
 
-export function SessionRowItem({ session, onPress, onLongPress, onForkPress }: {
+export function SessionRowItem({ session, onPress, onLongPress, onForkPress, hasNewActivity }: {
   session: SessionRowData;
   onPress: (session: SessionRowData) => void;
   onLongPress: (session: SessionRowData) => void;
   /** Present => tapping the fork badge navigates to the parent session. */
   onForkPress?: (session: SessionRowData) => void;
+  /** Wire message_count exceeds the stored last-seen count. */
+  hasNewActivity?: boolean;
 }) {
   const { tokens } = useTheme();
   return (
@@ -34,7 +36,15 @@ export function SessionRowItem({ session, onPress, onLongPress, onForkPress }: {
           </Text>
         </View>
         <View style={styles.meta}>
-          <Text style={[styles.time, { color: tokens.muted }]}>{session.relativeTime}</Text>
+          <View style={styles.timeRow}>
+            {hasNewActivity && (
+              <View
+                style={[styles.newDot, { backgroundColor: tokens.accent }]}
+                accessibilityLabel="New messages since last opened"
+              />
+            )}
+            <Text style={[styles.time, { color: tokens.muted }]}>{session.relativeTime}</Text>
+          </View>
           <View style={styles.metaBottom}>
             {/* Fork marker lives in the trailing meta column — leading
                 elements vary by row and must not shift the title column. */}
@@ -102,6 +112,16 @@ const styles = StyleSheet.create({
   },
   time: {
     fontSize: 11,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  newDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   metaBottom: {
     flexDirection: 'row',

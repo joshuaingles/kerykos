@@ -17,6 +17,7 @@ import {
 } from '@/store/sessions';
 import { SessionSyncEngine } from '@/services/session-sync';
 import { getArchivedIds } from '@/services/archive-index';
+import { seedBaseline, hasNewActivity } from '@/services/last-seen';
 import type { JobRecord } from '@/services/gateway-api';
 import { useSessionActions } from '@/hooks/useSessionActions';
 import { SessionActionSheet, type SessionAction } from '@/components/SessionActionSheet';
@@ -119,7 +120,12 @@ export default function SessionsScreen() {
         // Reconcile on full sync: prune local rows the server no longer
         // returns (server-side deletes / deletions from other clients —
         // deltas never carry deletions, so stale rows would live forever).
-        const { serverIds } = await engine.fullSync((batch) => upsertSessions(activeGatewayId, batch));
+        const { serverIds, total } = await engine.fullSync((batch) => {
+          upsertSessions(activeGatewayId, batch);
+          // Baseline seed inside the batch loop: never-seen sessions start
+          // SEEN (old desktop sessions must not badge as unread on day one).
+          seedBaseline(activeGatewayId, batch);
+        });
         useSessionsStore.getState().pruneSessions(
           activeGatewayId,
           serverIds,
@@ -443,6 +449,11 @@ export default function SessionsScreen() {
           return (
             <SessionRow
               session={item.session}
+              hasNewActivity={hasNewActivity(
+                activeGatewayId ?? '',
+                item.session.id,
+                item.session.message_count,
+              )}
               onPress={openChat}
               onLongPress={showContextMenu}
               // Fork badge: jump to the parent session. Nested pressable —

@@ -35,6 +35,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { ApprovalCard } from '@/components/ApprovalCard';
 import { ChatComposer } from '@/components/ChatComposer';
 import { ModelPickerSheet } from '@/components/ModelPickerSheet';
+import { setLastSeen } from '@/services/last-seen';
 import { ToolActivityCard, ToolResultCard } from '@/components/ToolActivityCard';
 import { useScrollBehavior } from '@/hooks/useScrollBehavior';
 import { useForegroundSync } from '@/hooks/useForegroundSync';
@@ -140,6 +141,18 @@ export default function ChatScreen() {
   } = useScrollBehavior(messages, lastContent);
 
   const isRunActive = activeRun?.status === 'started' || activeRun?.status === 'running';
+
+  // Opening the chat = catching up: record the wire's message_count as seen
+  // so the list's new-activity dot clears. The store row carries the count
+  // from the last sync; when streaming adds messages, the delta clears on
+  // the NEXT open (acceptable: an actively-streaming session shows as live
+  // anyway via the run dot).
+  const seenRow = useSessionsStore((s) => s.getSessionById(gatewayId, sessionId));
+  useEffect(() => {
+    if (seenRow && Number.isFinite(seenRow.message_count)) {
+      setLastSeen(gatewayId, sessionId, seenRow.message_count);
+    }
+  }, [gatewayId, sessionId, seenRow?.message_count]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // KR-17: derive vision capability from /api/model/options for the
   // current session's model — never a hardcoded non-vision list (4.7).
