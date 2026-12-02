@@ -246,9 +246,9 @@ describe('deriveMessagingGroups (Phase 2b — PR-4 per-source sections)', () => 
   });
 
   it('source icon: known sources map to Ionicons glyphs; unknown gets the generic chat glyph', () => {
-    expect(deriveSessionRow(makeSession({ source: 'local' }), NOW).sourceIcon).toBe('terminal-outline');
+    expect(deriveSessionRow(makeSession({ source: 'local' }), NOW).sourceIcon).toBe('desktop-outline');
     expect(deriveSessionRow(makeSession({ source: 'desktop' }), NOW).sourceIcon).toBe('desktop-outline');
-    expect(deriveSessionRow(makeSession({ source: 'api_server' }), NOW).sourceIcon).toBe('code-slash-outline');
+    expect(deriveSessionRow(makeSession({ source: 'api_server' }), NOW).sourceIcon).toBe('phone-portrait-outline');
     expect(deriveSessionRow(makeSession({ source: 'mystery_source' }), NOW).sourceIcon).toBe('chatbubble-ellipses-outline');
   });
 

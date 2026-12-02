@@ -71,13 +71,19 @@ export const SOURCE_BADGES: Record<string, string> = {
  * Ionicons glyph per source — rendered in the row's source pill. Generic
  * chat-bubble fallback for unknown/platform sources without a brand glyph.
  */
+// Icon semantics (2026-12-02): the icon answers "where does this session
+// live", which is what matters in the mobile app — not the literal surface.
+// desktop/dashboard/cli/local all run on the PC with identical phone
+// behavior (read-only transcript, fork to continue) → one desktop icon.
+// api_server = gateway-created: sessions forked or started from the phone
+// (plus other API clients — indistinguishable on the wire).
 export const SOURCE_ICONS: Record<string, IonName> = {
-  api_server: 'code-slash-outline',
+  api_server: 'phone-portrait-outline',
   desktop: 'desktop-outline',
   dashboard: 'desktop-outline',
   cron: 'time-outline',
-  cli: 'terminal-outline',
-  local: 'terminal-outline',
+  cli: 'desktop-outline',
+  local: 'desktop-outline',
   telegram: 'paper-plane-outline',
   email: 'mail-outline',
   teams: 'people-outline',
