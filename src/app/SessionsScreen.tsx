@@ -42,6 +42,11 @@ type SessionsNav = NativeStackNavigationProp<RootStackParamList>;
 
 const SEARCH_DEBOUNCE_MS = 200;   // PR-6
 const GROUP_PREVIEW_ROWS = 3;    // PR-4: show 3, disclose the rest
+// Full sync carries the reconciliation (prune + archive index) that catches
+// out-of-band changes (desktop-side deletes/archives) — deltas never carry
+// deletions. After the first full sync per app-session, re-run it whenever a
+// sync trigger fires more than this long after the last full pass.
+const FULL_RECONCILE_INTERVAL_MS = 5 * 60 * 1000;
 
 // FlashList item shapes for the four rail sections.
 type RailItem =
@@ -71,6 +76,9 @@ export default function SessionsScreen() {
   // Full sync once per app-session per gateway; ref (not state) so a gateway
   // switch triggers re-full-sync without stale-closure ambiguity.
   const syncedGateways = useRef<Set<string>>(new Set());
+  // Wall clock of the last full sync per gateway (memory is fine: app start
+  // always full-syncs, which resets the staleness clock anyway).
+  const lastFullSyncAt = useRef<Record<string, number>>({});
   const [searchInput, setSearchInput] = useState('');
   const [query, setQuery] = useState('');
   const [jobs, setJobs] = useState<JobRecord[]>([]);
@@ -116,7 +124,10 @@ export default function SessionsScreen() {
     setError(null);
     try {
       const maxLastActive = (s: { last_active: number }) => s.last_active;
-      if (!syncedGateways.current.has(activeGatewayId)) {
+      const lastFull = lastFullSyncAt.current[activeGatewayId] ?? 0;
+      const fullReconcileDue =
+        Date.now() - lastFull > FULL_RECONCILE_INTERVAL_MS;
+      if (!syncedGateways.current.has(activeGatewayId) || fullReconcileDue) {
         // Reconcile on full sync: prune local rows the server no longer
         // returns (server-side deletes / deletions from other clients —
         // deltas never carry deletions, so stale rows would live forever).
@@ -132,6 +143,7 @@ export default function SessionsScreen() {
           getArchivedIds(activeGatewayId),
         );
         syncedGateways.current.add(activeGatewayId);
+        lastFullSyncAt.current[activeGatewayId] = Date.now();
       } else {
         const watermark = lastSyncWatermark.get(activeGatewayId) ?? 0;
         await engine.incrementalSync(watermark, (batch) => upsertSessions(activeGatewayId, batch));
@@ -502,7 +514,7 @@ export default function SessionsScreen() {
           );
       }
     },
-    [tokens, openChat, showContextMenu, toggleGroupOpen],
+    [tokens, openChat, showContextMenu, toggleGroupOpen, activeGatewayId, hasNewActivity],
   );
 
   const keyExtractor = useCallback((item: RailItem) => item.key, []);
