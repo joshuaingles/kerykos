@@ -13,6 +13,7 @@ export interface SessionRow extends SessionResponse {
   isActive: boolean;      // ended_at === null && within active window
   sourceBadge: string;    // label from source field (plain text — icon pairs via sourceIcon)
   sourceIcon: string;     // Ionicons glyph name for the source (generic chat glyph fallback)
+  isFork: boolean;        // wire parent_session_id present => forked session
 }
 
 /**
@@ -29,6 +30,7 @@ export function deriveSessionRow(s: SessionResponse, now: number = Date.now() / 
     isActive: s.ended_at === null && (now - s.last_active) < 900,
     sourceBadge: SOURCE_BADGES[s.source] ?? s.source,
     sourceIcon: SOURCE_ICONS[s.source] ?? 'chatbubble-ellipses-outline',
+    isFork: s.parent_session_id != null,
   };
 }
 

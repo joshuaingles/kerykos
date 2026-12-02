@@ -24,6 +24,14 @@ export function SessionRowItem({ session, onPress, onLongPress }: {
           <Ionicons name={session.sourceIcon as never} size={12} color={tokens.muted} />
           <Text style={[styles.badgeText, { color: tokens.muted }]}>{session.sourceBadge}</Text>
         </View>
+        {session.isFork && (
+          <View
+            style={[styles.badge, { backgroundColor: tokens.background, borderColor: tokens.border }]}
+            accessibilityLabel="Forked session"
+          >
+            <Ionicons name="git-branch" size={12} color={tokens.accent} />
+          </View>
+        )}
         <View style={styles.content}>
           <Text style={[styles.title, { color: tokens.text }]} numberOfLines={1}>
             {session.title}
