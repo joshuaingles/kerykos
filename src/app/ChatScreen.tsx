@@ -284,7 +284,7 @@ export default function ChatScreen() {
         {apiOwned === false ? (
           <View style={[styles.continueBar, { borderColor: tokens.border, backgroundColor: tokens.card }]}>
             <Text style={[styles.continueText, { color: tokens.muted }]}>
-              This session was started on the desktop — the gateway only accepts replies into app-created sessions.
+              This session was started outside the app (desktop/CLI) — the gateway only accepts replies into app-created sessions.
             </Text>
             <Pressable
               onPress={() => void handleContinueOnPhone()}

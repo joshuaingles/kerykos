@@ -445,6 +445,13 @@ export default function SessionsScreen() {
               session={item.session}
               onPress={openChat}
               onLongPress={showContextMenu}
+              // Fork badge: jump to the parent session. Nested pressable —
+              // the row's own press won't fire.
+              onForkPress={(row) => {
+                if (activeGatewayId && row.parent_session_id) {
+                  navigation.navigate('Chat', { sessionId: row.parent_session_id, gatewayId: activeGatewayId });
+                }
+              }}
             />
           );
         case 'groupHeader': {

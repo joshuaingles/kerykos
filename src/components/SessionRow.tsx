@@ -4,10 +4,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/theme/ThemeProvider';
 import type { SessionRow as SessionRowData } from '@/store/sessions';
 
-export function SessionRowItem({ session, onPress, onLongPress }: {
+export function SessionRowItem({ session, onPress, onLongPress, onForkPress }: {
   session: SessionRowData;
   onPress: (session: SessionRowData) => void;
   onLongPress: (session: SessionRowData) => void;
+  /** Present => tapping the fork badge navigates to the parent session. */
+  onForkPress?: (session: SessionRowData) => void;
 }) {
   const { tokens } = useTheme();
   return (
@@ -37,14 +39,23 @@ export function SessionRowItem({ session, onPress, onLongPress }: {
             {/* Fork marker lives in the trailing meta column — leading
                 elements vary by row and must not shift the title column. */}
             {session.isFork && (
-              <View accessibilityLabel="Forked session">
+              <Pressable
+                onPress={() => onForkPress?.(session)}
+                disabled={!onForkPress}
+                accessibilityLabel="Open parent session"
+                hitSlop={6}
+              >
                 <Ionicons name="git-branch" size={12} color={tokens.accent} />
-              </View>
+              </Pressable>
             )}
             {session.isActive && (
               <View style={[styles.dot, { backgroundColor: tokens.success }]} />
             )}
-            <Text style={[styles.cost, { color: tokens.muted }]}>{session.costDisplay}</Text>
+            {/* Unknown pricing renders NOTHING here — a bare dash read like
+                an unfinished affordance. The detail page keeps its honest —. */}
+            {session.costDisplay !== '—' && (
+              <Text style={[styles.cost, { color: tokens.muted }]}>{session.costDisplay}</Text>
+            )}
           </View>
         </View>
       </View>

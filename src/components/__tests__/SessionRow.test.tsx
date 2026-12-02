@@ -16,14 +16,16 @@ describe('§3.2 SessionRow', () => {
     deriveSessionRow(makeSession(overrides));
 
   const renderRow = async (session: SessionRowData): Promise<Screen> =>
-    renderThemeProvider(<SessionRow session={session} onPress={onPress} onLongPress={onLongPress} />);
+    renderThemeProvider(<SessionRow session={session} onPress={onPress} onLongPress={onLongPress} onForkPress={onForkPress} />);
 
   let onPress: jest.Mock;
   let onLongPress: jest.Mock;
+  let onForkPress: jest.Mock;
 
   beforeEach(() => {
     onPress = jest.fn();
     onLongPress = jest.fn();
+    onForkPress = jest.fn();
   });
 
   it('renders title, model, preview, badge, relativeTime and cost (§3.2 test 1)', async () => {
@@ -75,11 +77,13 @@ describe('§3.2 SessionRow', () => {
     expect(onLongPress).toHaveBeenCalledWith(session);
   });
 
-  it('dash cost rendered for unknown cost (KR-19 UI split case, §3.2 test 4)', async () => {
+  it('unknown cost renders NOTHING in the list row (KR-19 UI split case, §3.2 test 4)', async () => {
     const unknown = rowOf({ estimated_cost_usd: 0, actual_cost_usd: null });
     const screen = await renderRow(unknown);
 
-    expect(screen.getByText('—')).toBeTruthy();
+    // A bare dash read like an unfinished affordance — unknown pricing is
+    // simply omitted from the row (the detail page keeps its honest —).
+    expect(screen.queryByText('—')).toBeNull();
   });
 
   it('unknown source → raw passthrough in the meta line + a11y slot', async () => {
@@ -90,9 +94,15 @@ describe('§3.2 SessionRow', () => {
     expect(screen.getByText(/mystery_source/)).toBeTruthy(); // passthrough in meta line
   });
 
-  it('forked row renders the branch glyph in the meta column (2026-12-02)', async () => {
+  it('forked row renders the branch glyph (tap opens parent) in the meta column', async () => {
     const forked = rowOf({ parent_session_id: 'parent-1' });
     const screen = await renderRow(forked);
-    expect(screen.getByLabelText('Forked session')).toBeTruthy();
+    expect(screen.getByLabelText('Open parent session')).toBeTruthy();
+
+    await act(async () => {
+      await fireEvent.press(screen.getByLabelText('Open parent session'));
+    });
+    expect(onForkPress).toHaveBeenCalledTimes(1);
+    expect(onForkPress).toHaveBeenCalledWith(forked);
   });
 });
