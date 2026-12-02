@@ -85,7 +85,7 @@ describe('deriveSessionRow (§2.3 — KR-8 row fields)', () => {
   it('source badge: known source mapped; unknown raw passthrough', () => {
     expect(deriveSessionRow(makeSession({ source: 'api_server' }), NOW).sourceBadge).toBe(SOURCE_BADGES['api_server']);
     expect(deriveSessionRow(makeSession({ source: 'desktop' }), NOW).sourceBadge).toBe('Desktop');
-    expect(deriveSessionRow(makeSession({ source: 'local' }), NOW).sourceBadge).toBe('Local');
+    expect(deriveSessionRow(makeSession({ source: 'local' }), NOW).sourceBadge).toBe('Home/CLI');
     expect(deriveSessionRow(makeSession({ source: 'some_new_source' }), NOW).sourceBadge).toBe('some_new_source');
   });
 

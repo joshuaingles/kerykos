@@ -63,7 +63,7 @@ export const SOURCE_BADGES: Record<string, string> = {
   dashboard: 'Dashboard',
   cron: 'Cron',
   cli: 'CLI',
-  local: 'Local',
+  local: 'Home/CLI',
   telegram: 'Telegram',
 };
 
