@@ -34,6 +34,9 @@ export function deriveSessionRow(s: SessionResponse, now: number = Date.now() / 
 
 /** KR-8: relative-time formatting (returns refreshed strings on re-render). */
 export function relativeTime(ts: number, now: number): string {
+  // Guard: a missing/NaN timestamp must render '—', never "NaNm ago"
+  // (wire quirk: the detail endpoint omits last_active entirely).
+  if (!Number.isFinite(ts) || !Number.isFinite(now)) return '—';
   const diff = Math.max(0, now - ts);
   if (diff < 60) return 'just now';
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;

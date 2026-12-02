@@ -395,12 +395,16 @@ export interface SessionResponse {
   started_at: number;
   ended_at: number | null;
   end_reason: string | null;
-  last_active: number;               // derived from last_activity_at — sync watermark
+  // ⚠️ Wire quirk (verified 2026-12-02): the LIST endpoint computes
+  // last_active, but the DETAIL endpoint (GET /api/sessions/:id) omits it —
+  // treat as possibly-absent and prefer the list-synced row for display.
+  last_active: number;
   parent_session_id: string | null;
   pinned: boolean;
   archived: boolean;
   hidden: boolean;
-  preview: string;                   // last-message preview
+  // Same detail-endpoint omission: list-only field.
+  preview?: string;
   user_id: string;
 }
 
