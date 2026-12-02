@@ -167,7 +167,7 @@ interface SessionsState {
   // Actions (gatewayId-scoped)
   upsertSessions: (gatewayId: string, sessions: SessionResponse[]) => void;
   removeSession: (gatewayId: string, id: string) => void;
-  pruneSessions: (gatewayId: string, keepIds: Set<string>) => void;
+  pruneSessions: (gatewayId: string, keepIds: Set<string>, archivedIds?: Set<string>) => void;
   wipeGateway: (gatewayId: string) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
@@ -215,12 +215,19 @@ export const useSessionsStore = create<SessionsState>((set, get) => ({
   // Server-side deletes / deletions from other clients never appear in the
   // upsert delta, so without this stale rows live forever (2026-12-01:
   // wire-deleted probe sessions kept rendering after pull-to-refresh).
-  pruneSessions: (gatewayId, keepIds) => set((state) => {
+  // EXEMPTION: locally-known ARCHIVED rows are kept — the :8642 listing
+  // excludes archived sessions in every param variant (wire-verified
+  // 2026-12-02), so they'd be pruned the moment a full sync ran and the
+  // "Archived: on" toggle could never show anything.
+  pruneSessions: (gatewayId, keepIds, archivedIds) => set((state) => {
     const scope = state.sessions.get(gatewayId);
     if (!scope) return state;
     const pruned = new Map(scope);
-    for (const id of pruned.keys()) {
-      if (!keepIds.has(id)) pruned.delete(id);
+    for (const [id, row] of pruned.entries()) {
+      // Keep if: server still lists it, OR locally known archived (row flag),
+      // OR present in the persisted archive index (survives relaunches —
+      // the store is memory-only and the wire never returns archived rows).
+      if (!keepIds.has(id) && !row.archived && !(archivedIds?.has(id) ?? false)) pruned.delete(id);
     }
     if (pruned.size === scope.size) return state;
     const outer = new Map(state.sessions);
@@ -256,6 +263,42 @@ export const useSessionsStore = create<SessionsState>((set, get) => ({
     const state = get();
     const rows = state.sessions.get(gatewayId)?.values() ?? [];
     const sessions = Array.from(rows) as SessionRow[];
+
+    // Archive index: reconstruct archived rows that fell out of the
+    // memory-only store after a relaunch (the wire never returns them).
+    let archivedStubs: ReturnType<typeof import('@/services/archive-index').getArchiveIndex> = [];
+    try {
+      // Lazy import to avoid a store↔service cycle at module load.
+      const { getArchiveIndex } = require('@/services/archive-index') as
+        typeof import('@/services/archive-index');
+      archivedStubs = getArchiveIndex(gatewayId);
+    } catch {
+      archivedStubs = [];
+    }
+    for (const stub of archivedStubs) {
+      if (!sessions.some(s => s.id === stub.id)) {
+        sessions.push(deriveSessionRow({
+          ...stub,
+          started_at: stub.last_active,
+          ended_at: null,
+          end_reason: null,
+          message_count: 0,
+          api_call_count: 0,
+          tool_call_count: 0,
+          input_tokens: 0,
+          output_tokens: 0,
+          cache_read_tokens: 0,
+          cache_write_tokens: 0,
+          reasoning_tokens: 0,
+          estimated_cost_usd: null,
+          actual_cost_usd: null,
+          pinned: false,
+          parent_session_id: null,
+          hidden: false,
+          user_id: null,
+        } as unknown as SessionResponse, Date.now() / 1000));
+      }
+    }
 
     const filtered = state.showArchived
       ? sessions

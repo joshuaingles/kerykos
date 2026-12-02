@@ -2,10 +2,11 @@ import { useCallback } from 'react';
 import { useSessionsStore } from '@/store/sessions';
 import type { SessionRow } from '@/store/sessions';
 import type { GatewayAPI } from '@/services/gateway-api';
+import { addArchived, removeArchived } from '@/services/archive-index';
 
 export type SessionActionsApi = Pick<
   GatewayAPI,
-  'createSession' | 'renameSession' | 'deleteSession' | 'forkSession' | 'pinSession'
+  'createSession' | 'renameSession' | 'deleteSession' | 'forkSession' | 'pinSession' | 'setSessionArchived'
 >;
 
 /**
@@ -76,5 +77,37 @@ export function useSessionActions(gatewayId: string, api: SessionActionsApi | nu
     }
   }, [requireApi, upsertSessions, gatewayId]);
 
-  return { createSession, renameSession, deleteSession, forkSession, togglePin, wipeGateway };
+  // KR-9 companion: archive/unarchive — optimistic like pin, rollback on
+  // failure. Archived rows drop out of the main list (getVisibleSessions
+  // filters on showArchived) and reappear under the Archived: on toggle.
+  const toggleArchive = useCallback(async (sessionId: string, archived: boolean) => {
+    const previous = useSessionsStore.getState().getSessionById(gatewayId, sessionId);
+    if (previous) {
+      const optimistic: SessionRow = { ...previous, archived };
+      upsertSessions(gatewayId, [optimistic]);
+    }
+    try {
+      const updated = await requireApi().setSessionArchived(sessionId, archived);
+      upsertSessions(gatewayId, [updated]);
+      // Persisted archive index: the store is memory-only and the wire never
+      // returns archived rows — without this the archived view dies on relaunch.
+      if (archived) {
+        addArchived(gatewayId, {
+          id: updated.id,
+          title: updated.title ?? '',
+          model: updated.model ?? '',
+          source: updated.source ?? '',
+          last_active: updated.last_active ?? previous?.last_active ?? 0,
+        });
+      } else {
+        removeArchived(gatewayId, sessionId);
+      }
+    } catch (err) {
+      // Rollback to the pre-toggle row so the list stays honest.
+      if (previous) upsertSessions(gatewayId, [previous]);
+      throw err;
+    }
+  }, [requireApi, upsertSessions, gatewayId]);
+
+  return { createSession, renameSession, deleteSession, forkSession, togglePin, toggleArchive, wipeGateway };
 }

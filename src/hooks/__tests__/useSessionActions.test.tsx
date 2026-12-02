@@ -17,6 +17,7 @@ function makeApi(): SessionActionsApi & { pinSession: jest.Mock } {
     deleteSession: jest.fn(),
     forkSession: jest.fn(),
     pinSession: jest.fn(),
+    setSessionArchived: jest.fn(),
   };
 }
 

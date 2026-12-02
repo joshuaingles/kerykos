@@ -201,6 +201,19 @@ export class GatewayAPI {
   }
 
   /**
+   * Archive/unarchive (wire-verified 2026-12-02: PATCH {archived} → 200).
+   * Archived sessions stay listed server-side but are hidden from the main
+   * list unless the Archived toggle is on (KR-9).
+   */
+  async setSessionArchived(sessionId: string, archived: boolean): Promise<SessionResponse> {
+    const resp = await this.request<{ object: string; session: SessionResponse }>(
+      `/api/sessions/${sessionId}`,
+      { method: 'PATCH', body: JSON.stringify({ archived }) },
+    );
+    return resp.session;
+  }
+
+  /**
    * GET /api/jobs — Scheduled Jobs (Phase 2b, read-only v1).
    * Job create failures use a plain {error: string} body (NOT the OpenAI-style
    * envelope) — parse defensively at call sites if create lands later.

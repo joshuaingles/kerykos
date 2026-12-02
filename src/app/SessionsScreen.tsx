@@ -16,6 +16,7 @@ import {
   type SessionRow as SessionRowType,
 } from '@/store/sessions';
 import { SessionSyncEngine } from '@/services/session-sync';
+import { getArchivedIds } from '@/services/archive-index';
 import type { JobRecord } from '@/services/gateway-api';
 import { useSessionActions } from '@/hooks/useSessionActions';
 import { SessionActionSheet, type SessionAction } from '@/components/SessionActionSheet';
@@ -94,13 +95,16 @@ export default function SessionsScreen() {
   // Without it, a full sync that finishes after mount serves a stale empty
   // memo and the screen reads "No sessions yet" forever (relaunch case).
   const sessionsMap = useSessionsStore((s) => s.sessions);
+  const showArchivedField = useSessionsStore((s) => s.showArchived);
   const scopedSessions = useMemo(
     () => (activeGatewayId ? getVisibleSessions(activeGatewayId) : []),
     // sessionsMap is intentional: the store REPLACES the Map on every upsert,
     // and this memo must recompute when rows land (getVisibleSessions itself
-    // never changes identity). eslint-disable: deliberate extra dep.
+    // never changes identity). showArchivedField: the archive toggle flips a
+    // store FIELD without touching the sessions Map — without it in the deps
+    // the memo served the stale filtered list and the toggle looked dead.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [activeGatewayId, getVisibleSessions, sessionsMap],
+    [activeGatewayId, getVisibleSessions, sessionsMap, showArchivedField],
   );
   const sessions = scopedSessions;
 
@@ -116,7 +120,11 @@ export default function SessionsScreen() {
         // returns (server-side deletes / deletions from other clients —
         // deltas never carry deletions, so stale rows would live forever).
         const { serverIds } = await engine.fullSync((batch) => upsertSessions(activeGatewayId, batch));
-        useSessionsStore.getState().pruneSessions(activeGatewayId, serverIds);
+        useSessionsStore.getState().pruneSessions(
+          activeGatewayId,
+          serverIds,
+          getArchivedIds(activeGatewayId),
+        );
         syncedGateways.current.add(activeGatewayId);
       } else {
         const watermark = lastSyncWatermark.get(activeGatewayId) ?? 0;
@@ -189,7 +197,7 @@ export default function SessionsScreen() {
     ),
   );
 
-  const { createSession, renameSession, deleteSession, forkSession, togglePin } = useSessionActions(activeGatewayId ?? '', api);
+  const { createSession, renameSession, deleteSession, forkSession, togglePin, toggleArchive } = useSessionActions(activeGatewayId ?? '', api);
 
   const openChat = useCallback(
     (session: SessionRowType) => {
@@ -277,6 +285,14 @@ export default function SessionsScreen() {
         },
       },
       { icon: 'create-outline', label: 'Rename', onPress: () => promptRename(session) },
+      {
+        icon: session.archived ? 'archive' : 'archive-outline',
+        label: session.archived ? 'Unarchive' : 'Archive',
+        onPress: () =>
+          toggleArchive(session.id, !session.archived).catch((err: unknown) =>
+            Alert.alert('Archive failed', err instanceof Error ? err.message : String(err)),
+          ),
+      },
       {
         icon: 'git-branch-outline',
         label: 'Fork',
