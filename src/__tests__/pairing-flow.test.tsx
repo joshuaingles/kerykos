@@ -99,7 +99,7 @@ describe('§5.1 Pairing flow integration', () => {
   it('PF-01 health fail (network) → unreachable copy', async () => {
     createFetchMock([]); // no routes → every request rejected (unhandled)
 
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
     await seed(screen);
     await act(async () => { await fireEvent.press(screen.getByText('Pair Gateway')); });
 
@@ -114,7 +114,7 @@ describe('§5.1 Pairing flow integration', () => {
       { path: '/v1/health', handler: { status: 500, text: 'boom' } },
     ]);
 
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
     await seed(screen);
     await act(async () => { await fireEvent.press(screen.getByText('Pair Gateway')); });
 
@@ -131,13 +131,14 @@ describe('§5.1 Pairing flow integration', () => {
 
     const screen = await renderWithNav(<PairingScreen />);
     await seed(screen);
-    const storeKeySpy = jest.spyOn(AuthService, 'storeKey');
+    const deleteKeySpy = jest.spyOn(AuthService, 'deleteKey');
     await act(async () => { await pairUntilErrorOrSuccess(screen); });
 
     await waitFor(() => expect(screen.getByText('Bad key')).toBeTruthy());
     expect(screen.getByText(/The API key was rejected\. Check your API_SERVER_KEY in ~\/\.hermes\/\.env/)).toBeTruthy();
-    // KR-5 fail-safe: the rejected key is never persisted
-    expect(storeKeySpy).not.toHaveBeenCalled();
+    // KR-5 fail-safe: the rejected key is deleted immediately after the 401 —
+    // storeKey fires pre-probe by design; deleteKey guarantees it doesn't survive.
+    expect(deleteKeySpy).toHaveBeenCalledWith(GATEWAY_ID);
     expect(useGatewayStore.getState().gateways).toHaveLength(0);
   });
 
@@ -234,7 +235,7 @@ describe('§5.1 Pairing flow integration', () => {
       { path: '/v1/capabilities', handler: { status: 200, json: FULL_CAPS } },
     ]);
 
-    const screen = await renderThemeProvider(<PairingScreen />);
+    const screen = await renderWithNav(<PairingScreen />);
 
     // nothing filled
     await fireEvent.press(screen.getByText('Pair Gateway'));
@@ -245,5 +246,75 @@ describe('§5.1 Pairing flow integration', () => {
     expect(calls()).toHaveLength(0);
     expect(useGatewayStore.getState().gateways).toHaveLength(0);
     expect(screen.queryByText(/API key was rejected|Unreachable|Gateway down/)).toBeNull();
+  });
+});
+
+// === Phase 2b (PR-2) — profile URL chips ===
+
+describe('PairingScreen profile chips (Phase 2b)', () => {
+  const HOST = 'https://gw.example.com:8642';
+
+  beforeEach(async () => {
+    resetSecureStore();
+    resetMMKV();
+    useGatewayStore.setState({ gateways: [], activeGatewayId: null });
+    createFetchMock([]);
+    jest.clearAllMocks();
+    await AuthService.storeKey(GATEWAY_ID, 'sk-test-key');
+  });
+
+  it('typing a named-profile chip appends /p/<name> to the typed host URL', async () => {
+    const screen = await renderWithNav(<PairingScreen />);
+    await fireEvent.changeText(screen.getByPlaceholderText('http://192.168.1.5:8642'), HOST);
+    await fireEvent.changeText(screen.getByPlaceholderText('Named profile…'), 'finance');
+
+    expect(screen.getByDisplayValue(`${HOST}/p/finance`)).toBeTruthy();
+  });
+
+  it("Default profile chip strips the /p/<name> suffix back to the host", async () => {
+    const screen = await renderWithNav(<PairingScreen />);
+    await fireEvent.changeText(screen.getByPlaceholderText('http://192.168.1.5:8642'), HOST);
+    await fireEvent.changeText(screen.getByPlaceholderText('Named profile…'), 'finance');
+    await fireEvent.press(screen.getByText('Default profile'));
+
+    expect(screen.getByDisplayValue(HOST)).toBeTruthy();
+  });
+
+  it('pairing a prefixed URL stores profile "finance" and the full base_url', async () => {
+    createFetchMock([
+      { path: '/v1/health', handler: { status: 200, json: { status: 'ok', platform: 'hermes-agent', version: '0.21.3' } } },
+      { path: '/v1/capabilities', handler: { status: 200, json: FULL_CAPS } },
+    ]);
+    const screen = await renderWithNav(<PairingScreen />);
+    await fireEvent.changeText(screen.getByPlaceholderText('http://192.168.1.5:8642'), HOST);
+    await fireEvent.changeText(screen.getByPlaceholderText('Named profile…'), 'finance');
+    await fireEvent.changeText(screen.getByPlaceholderText('API_SERVER_KEY'), 'sk-test-key');
+    await act(async () => { await fireEvent.press(screen.getByText('Pair Gateway')); });
+
+    await waitFor(() => expect(useGatewayStore.getState().gateways).toHaveLength(1));
+    const gateway = useGatewayStore.getState().gateways[0]!;
+    expect(gateway.profile).toBe('finance');
+    expect(gateway.base_url).toBe(`${HOST}/p/finance`);
+  });
+
+  it('pairing an unprefixed URL stores profile null (default profile)', async () => {
+    createFetchMock([
+      { path: '/v1/health', handler: { status: 200, json: { status: 'ok', platform: 'hermes-agent', version: '0.21.3' } } },
+      { path: '/v1/capabilities', handler: { status: 200, json: FULL_CAPS } },
+    ]);
+    const screen = await renderWithNav(<PairingScreen />);
+    await fireEvent.changeText(screen.getByPlaceholderText('http://192.168.1.5:8642'), HOST);
+    await fireEvent.changeText(screen.getByPlaceholderText('API_SERVER_KEY'), 'sk-test-key');
+    await act(async () => { await fireEvent.press(screen.getByText('Pair Gateway')); });
+
+    await waitFor(() => expect(useGatewayStore.getState().gateways).toHaveLength(1));
+    expect(useGatewayStore.getState().gateways[0]!.profile).toBeNull();
+  });
+
+  it('profile note copy (fail-closed server rule) is rendered', async () => {
+    const screen = await renderWithNav(<PairingScreen />);
+    expect(
+      screen.getByText(/Each Hermes profile pairs with its own key\. A named profile without its own API_SERVER_KEY is unreachable/),
+    ).toBeTruthy();
   });
 });

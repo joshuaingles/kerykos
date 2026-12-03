@@ -1,6 +1,8 @@
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useState } from 'react';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { v4 as uuidv4 } from 'uuid';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useGatewayStore, type Gateway } from '@/store/gateway';
@@ -8,6 +10,8 @@ import { AuthService } from '@/services/auth';
 import { GatewayAPI, GatewayError, type HealthResponse } from '@/services/gateway-api';
 import { probeAndCache } from '@/services/capabilities';
 import { checkVersionCompatibility } from '@/services/version';
+import type { RootStackParamList } from './navigation-types';
+import { goHome } from './navigation-actions';
 import { getSetting, setSetting } from '@/services/storage';
 
 // === KR-5: distinct error states ===
@@ -43,12 +47,29 @@ function shouldShowHttpWarning(url: string): boolean {
   return url.startsWith('http://');
 }
 
+// === Phase 2b: profile parsing — /p/<name> suffix → profile label ===
+
+/** Extract the profile name from a gateway URL ("…/p/finance" → "finance"). */
+export function profileFromUrl(url: string): string | null {
+  const match = url.replace(/\/+$/, '').match(/\/p\/([^/]+)$/);
+  return match ? match[1]! : null;
+}
+
+/** Prefill helper for the profile chips: keeps scheme/host, swaps the path. */
+function withProfilePrefix(hostUrl: string, profile: string | null): string {
+  const trimmed = hostUrl.trim().replace(/\/+$/, '');
+  const base = trimmed.replace(/\/p\/[^/]+$/, '');
+  return profile ? `${base}/p/${profile}` : base;
+}
+
 export default function PairingScreen() {
   const { tokens } = useTheme();
   const addGateway = useGatewayStore((s) => s.addGateway);
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const [baseUrl, setBaseUrl] = useState('');
   const [apiKey, setApiKey] = useState('');
+  const [profileName, setProfileName] = useState('');
   const [busy, setBusy] = useState<null | 'checking' | 'verifying'>(null);
   const [errorState, setErrorState] = useState<PairErrorState>(null);
   const [versionWarning, setVersionWarning] = useState<string | null>(null);
@@ -78,6 +99,9 @@ export default function PairingScreen() {
         return;
       }
 
+      // Store key before authed probe — GatewayAPI reads from AuthService
+      await AuthService.storeKey(gatewayId, apiKey);
+
       // Step 2: authed credential probe (KR-1, KR-3)
       setBusy('verifying');
       try {
@@ -85,7 +109,9 @@ export default function PairingScreen() {
       } catch (err) {
         setBusy(null);
         if (err instanceof GatewayError && err.status === 401) {
-          // 401 is never retried automatically (KR-5)
+          // 401 is never retried automatically (KR-5) — and the rejected key
+          // persisted just before the probe must not survive (KR-5 fail-safe).
+          await AuthService.deleteKey(gatewayId);
           setErrorState('bad-key');
         } else if (err instanceof GatewayError) {
           setErrorState('gateway-down');
@@ -101,18 +127,21 @@ export default function PairingScreen() {
             setVersionWarning(compat.message);
           }
 
-      // Success: store key (NFR-1), register gateway, navigate via navigator switch
-      await AuthService.storeKey(gatewayId, apiKey);
-
       const gateway: Gateway = {
         id: gatewayId,
         label: health.version ? `Hermes v${health.version}` : 'Hermes Gateway',
         base_url: url,
+        profile: profileFromUrl(url),
         key_ref: `gw_key_${gatewayId}`,
         added_at: Date.now(),
         last_connected_at: Date.now(),
       };
       addGateway(gateway);
+      // Auto-navigate home on EVERY successful pairing (first pairing included):
+      // initialRouteName flips after mount don't move the navigator, so without
+      // this the user is stranded on Pairing after their first pairing.
+      // reset() (not navigate) so back-gesture can't return to Pairing.
+      goHome(navigation);
     } finally {
       setBusy(null);
     }
@@ -152,6 +181,36 @@ export default function PairingScreen() {
       <Text style={[styles.title, { color: tokens.text }]}>Pair your gateway</Text>
       <Text style={[styles.subtitle, { color: tokens.muted }]}>
         Enter your Hermes API server URL and API_SERVER_KEY.
+      </Text>
+
+      {/* Phase 2b (PR-2): profile chips mutate the URL — parse, don't ask. */}
+      <View style={styles.chipRow}>
+        <Pressable
+          style={[styles.chip, { borderColor: tokens.border }, !profileName && { borderColor: tokens.accent }]}
+          onPress={() => setBaseUrl((prev) => withProfilePrefix(prev, null))}
+        >
+          <Text style={{ color: profileName ? tokens.muted : tokens.accent, fontSize: 13 }}>
+            Default profile
+          </Text>
+        </Pressable>
+        <View style={[styles.chip, { borderColor: tokens.border }]}>
+          <TextInput
+            style={{ color: tokens.text, fontSize: 13, padding: 0, minWidth: 90 }}
+            placeholder="Named profile…"
+            placeholderTextColor={tokens.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={profileName}
+            onChangeText={(text) => {
+              const cleaned = text.replace(/[^a-zA-Z0-9_-]/g, '');
+              setProfileName(cleaned);
+              setBaseUrl((prev) => withProfilePrefix(prev, cleaned || null));
+            }}
+          />
+        </View>
+      </View>
+      <Text style={[styles.profileNote, { color: tokens.muted }]}>
+        {`Each Hermes profile pairs with its own key. A named profile without its own API_SERVER_KEY is unreachable — that's a server-side rule, not a typo.`}
       </Text>
 
       <TextInput
@@ -239,6 +298,22 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 14,
+  },
+  chipRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  chip: {
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  profileNote: {
+    fontSize: 12,
+    marginTop: -8,
   },
   input: {
     borderWidth: 1,

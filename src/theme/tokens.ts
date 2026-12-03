@@ -1,6 +1,4 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
-export type SkinName = 'default' | 'ares' | 'mono' | 'slate' | 'daylight'
-  | 'warm-lightmode' | 'poseidon' | 'sisyphus' | 'charizard';
 
 export interface ThemeTokens {
   background: string;
