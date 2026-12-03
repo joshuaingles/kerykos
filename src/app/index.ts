@@ -3,6 +3,10 @@
 // any stub MUST implement it with real randomness, not a constant (a constant
 // made every paired session share one gateway id). Fast path is removed by
 // deferring to the seeded path, which our getRandomValues satisfies.
+import { registerRootComponent } from 'expo';
+import App from './App';
+import { LogBox } from 'react-native';
+
 if (typeof globalThis.crypto === 'undefined') {
   const fillRandom = (arr: Uint8Array): Uint8Array => {
     for (let i = 0; i < arr.length; i++) {
@@ -24,9 +28,6 @@ if (typeof globalThis.crypto === 'undefined') {
     randomUUID,
   } as unknown as Crypto;
 }
-import { registerRootComponent } from 'expo';
-import App from './App';
-import { LogBox } from 'react-native';
 
 // Dev noise only: RevenueCat logs expected 401s (no billing config in dev
 // builds; emulators have no Play billing — Phase 6 wires real keys). These

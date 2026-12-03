@@ -165,7 +165,6 @@ describe('SessionsScreen search (Phase 2b — PR-6)', () => {
     // Return the SEEDED rows: fullSync now reconciles (prunes local rows absent
 // from the server listing), so an empty mock would wipe the seeded store.
 // Strip the derived fields — the wire returns SessionResponse-shaped rows.
-const DERIVED_FIELDS = ['relativeTime', 'costDisplay', 'isActive', 'sourceBadge', 'sourceIcon'];
 mockListSessions.mockImplementation(() => {
   const rows = Array.from(useSessionsStore.getState().sessions.get(GW)?.values() ?? []);
   const wire = rows.map((r) => {

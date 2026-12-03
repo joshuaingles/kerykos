@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { ComponentProps } from 'react';
 import IoniconsDefault from '@expo/vector-icons/Ionicons';
 import type { SessionResponse } from '@/services/gateway-api';
+import { getArchiveIndex } from '@/services/archive-index';
 
 type IonName = ComponentProps<typeof IoniconsDefault>['name'];
 
@@ -266,15 +267,8 @@ export const useSessionsStore = create<SessionsState>((set, get) => ({
 
     // Archive index: reconstruct archived rows that fell out of the
     // memory-only store after a relaunch (the wire never returns them).
-    let archivedStubs: ReturnType<typeof import('@/services/archive-index').getArchiveIndex> = [];
-    try {
-      // Lazy import to avoid a store↔service cycle at module load.
-      const { getArchiveIndex } = require('@/services/archive-index') as
-        typeof import('@/services/archive-index');
-      archivedStubs = getArchiveIndex(gatewayId);
-    } catch {
-      archivedStubs = [];
-    }
+    // archive-index has no store dependency — no cycle risk in a static import.
+    const archivedStubs = getArchiveIndex(gatewayId);
     for (const stub of archivedStubs) {
       if (!sessions.some(s => s.id === stub.id)) {
         sessions.push(deriveSessionRow({

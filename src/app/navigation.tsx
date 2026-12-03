@@ -20,8 +20,9 @@ import GatewayScreen from './settings/GatewayScreen';
 // the TYPE without a runtime import chain into this file (victory-native ESM).
 // Stack reset actions live in navigation-actions.ts - screens VALUE-import
 // from there, never from here (same Jest-CJS reason).
-export type { RootStackParamList, MainTabParamList } from './navigation-types';
 import type { RootStackParamList, MainTabParamList } from './navigation-types';
+
+export type { RootStackParamList, MainTabParamList } from './navigation-types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();

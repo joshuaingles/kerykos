@@ -1,4 +1,6 @@
 import {
+  Alert,
+  Animated,
   Image,
   Platform,
   Pressable,
@@ -14,12 +16,10 @@ import {
 // keyboard-controller's KAV consumes the IME insets on both platforms.
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import Markdown from 'react-native-markdown-display';
-import { Alert } from 'react-native';
 import { useTheme } from '@/theme/ThemeProvider';
 import {
   useChatStore,
@@ -484,7 +484,10 @@ function toChatMessage(m: SessionMessage, index: number): ChatMessage {
 /** Pulsing 'thinking' indicator — visible from send until the first delta
  * arrives (the old placeholder rendered NOTHING, reading as a dead app). */
 function ThinkingIndicator({ color }: { color: string }) {
-  const opacity = useRef(new Animated.Value(0.35)).current;
+  // useMemo (not useRef().current): the react-hooks/refs rule forbids
+  // dereferencing refs during render; the Animated.Value is render-stable
+  // state by construction (memoized once, never reassigned).
+  const opacity = useMemo(() => new Animated.Value(0.35), []);
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([

@@ -131,7 +131,7 @@ export default function SessionsScreen() {
         // Reconcile on full sync: prune local rows the server no longer
         // returns (server-side deletes / deletions from other clients —
         // deltas never carry deletions, so stale rows would live forever).
-        const { serverIds, total } = await engine.fullSync((batch) => {
+        const { serverIds } = await engine.fullSync((batch) => {
           upsertSessions(activeGatewayId, batch);
           // Baseline seed inside the batch loop: never-seen sessions start
           // SEEN (old desktop sessions must not badge as unread on day one).
@@ -339,7 +339,7 @@ export default function SessionsScreen() {
       }
     }
     return actions;
-  }, [menuSession, applyPin, navigation, promptRename, forkSession, confirmDelete, movePinned, activeGatewayId]);
+  }, [menuSession, applyPin, navigation, promptRename, forkSession, confirmDelete, movePinned, activeGatewayId, toggleArchive]);
 
   const showContextMenu = useCallback(
     (session: SessionRowType) => {
@@ -514,7 +514,7 @@ export default function SessionsScreen() {
           );
       }
     },
-    [tokens, openChat, showContextMenu, toggleGroupOpen, activeGatewayId, hasNewActivity],
+    [tokens, openChat, showContextMenu, toggleGroupOpen, activeGatewayId, navigation],
   );
 
   const keyExtractor = useCallback((item: RailItem) => item.key, []);
