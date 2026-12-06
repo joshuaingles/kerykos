@@ -4,11 +4,23 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRoute, type RouteProp } from '@react-navigation/native';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useGatewayAPI } from '@/app/composition';
-import { formatCost, relativeTime } from '@/store/sessions';
+import { formatCost, relativeTime, useSessionsStore } from '@/store/sessions';
 import type { SessionResponse } from '@/services/gateway-api';
 import type { RootStackParamList } from '@/app/navigation';
 
 type SessionDetailRoute = RouteProp<RootStackParamList, 'SessionDetail'>;
+
+// Wire-verified 2026-12-02: GET /api/sessions/:id OMITS list-only fields —
+// last_active and preview are absent entirely (the LIST endpoint computes
+// them). Every numeric formatter here is null-safe because of that.
+function num(v: unknown): string {
+  return typeof v === 'number' && Number.isFinite(v) ? v.toLocaleString() : '—';
+}
+function ts(v: unknown): string {
+  return typeof v === 'number' && Number.isFinite(v)
+    ? new Date(v * 1000).toLocaleString()
+    : '—';
+}
 
 /**
  * Plan §2.6 session detail (was a stub — audit W5): full SessionResponse
@@ -23,6 +35,11 @@ export default function SessionDetailScreen() {
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [fetchedAt, setFetchedAt] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  // last_active/preview are ABSENT from the detail endpoint — fall back to
+  // the list-synced store row (which carries the computed last_active).
+  // Hook MUST sit above the early returns (rules of hooks).
+  const storedRow = useSessionsStore((s) =>
+    s.getSessionById(gatewayId, sessionId));
 
   useEffect(() => {
     let cancelled = false;
@@ -56,24 +73,29 @@ export default function SessionDetailScreen() {
     );
   }
 
-  const started = new Date(session.started_at * 1000);
-
   const rows: [string, string][] = [
-    ['Title', session.title],
+    ['Title', session.title ?? '—'],
     ['Model', session.model || '—'],
-    ['Source', session.source],
+    ['Source', session.source ?? '—'],
     ['Status', session.ended_at === null ? 'Active' : `Ended (${session.end_reason ?? 'unknown'})`],
-    ['Messages', String(session.message_count)],
-    ['API calls', String(session.api_call_count)],
-    ['Tool calls', String(session.tool_call_count)],
-    ['Input tokens', session.input_tokens.toLocaleString()],
-    ['Output tokens', session.output_tokens.toLocaleString()],
-    ['Cache read', session.cache_read_tokens.toLocaleString()],
-    ['Cache write', session.cache_write_tokens.toLocaleString()],
-    ['Reasoning tokens', session.reasoning_tokens.toLocaleString()],
+    ['Messages', num(session.message_count)],
+    ['API calls', num(session.api_call_count)],
+    ['Tool calls', num(session.tool_call_count)],
+    ['Input tokens', num(session.input_tokens)],
+    ['Output tokens', num(session.output_tokens)],
+    ['Cache read', num(session.cache_read_tokens)],
+    ['Cache write', num(session.cache_write_tokens)],
+    ['Reasoning tokens', num(session.reasoning_tokens)],
     ['Cost', formatCost(session.estimated_cost_usd, session.actual_cost_usd)],
-    ['Started', started.toLocaleString()],
-    ['Last active', relativeTime(session.last_active, fetchedAt / 1000)],
+    ['Started', ts(session.started_at)],
+    // Prefer the store row's last_active (list endpoint computes it); the
+    // detail response never carries it.
+    ['Last active',
+      typeof session.last_active === 'number'
+        ? relativeTime(session.last_active, fetchedAt / 1000)
+        : storedRow
+          ? relativeTime(storedRow.last_active, fetchedAt / 1000)
+          : '—'],
     ['Parent session', session.parent_session_id ?? '—'],
     ['Pinned', session.pinned ? 'Yes' : 'No'],
     ['Archived', session.archived ? 'Yes' : 'No'],

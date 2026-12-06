@@ -14,8 +14,7 @@ export function useForegroundProbe(): void {
   const { getApi } = useServices();
 
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
+    const run = () => {
       const { activeGatewayId } = useGatewayStore.getState();
       if (!activeGatewayId) return;
       void probeAndCache(getApi(activeGatewayId)).then(
@@ -28,10 +27,18 @@ export function useForegroundProbe(): void {
           }
         },
         () => {
-          // Gateway briefly unreachable on foreground — capabilities cache
-          // persists; KR-5 machinery lives in the chat calling path.
+          // Gateway briefly unreachable — capabilities cache persists;
+          // KR-5 machinery lives in the chat calling path.
         },
       );
+    };
+    // Probe on app START too: the cache is written at pairing time and the
+    // AppState listener only fires on transitions — a stale cache (e.g. the
+    // v0.21.5 features-nesting change) otherwise survives relaunches.
+    run();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      run();
     });
     return () => sub.remove();
   }, [getApi]);

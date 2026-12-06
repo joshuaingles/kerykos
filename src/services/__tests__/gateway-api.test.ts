@@ -1,4 +1,4 @@
-import { GatewayAPI, GatewayError } from '../gateway-api';
+import { GatewayAPI, GatewayError, extractErrorMessage, type JobRecord } from '../gateway-api';
 import { AuthService } from '../auth';
 import { createFetchMock, resetMMKV, resetSecureStore, type FetchCall } from '@/test/helpers';
 
@@ -139,7 +139,47 @@ describe('GatewayAPI (§4.2 P0 — endpoint matrix, GatewayError, session echo)'
 
       await api.getSessionMessages('s7');
       expect(lastCall().method).toBe('GET');
-      expect(lastCall().url).toBe(`${BASE}/api/sessions/s7/messages`);
+      expect(lastCall().url).toBe(`${BASE}/api/sessions/s7/messages?limit=500&offset=0`);
+    });
+
+    it('getSessionMessages pages the full transcript oldest-first (no reverse; wire is already chronological with explicit offset)', async () => {
+      await seedKey();
+      // Two pages: page 1 full (500), page 2 short → paging stops.
+      const mk = (i: number) => ({ id: `m${i}`, role: 'user', content: `msg ${i}`, timestamp: i });
+      const page1 = Array.from({ length: 500 }, (_, i) => mk(i));
+      const page2 = [mk(500), mk(501)];
+      createFetchMock([
+        {
+          path: '/api/sessions/s7/messages?limit=500&offset=0',
+          handler: {
+            status: 200,
+            json: { object: 'list', session_id: 's7', data: page1, pagination: { limit: 500, offset: 0, order: 'oldest', returned: 500 } },
+          },
+        },
+        {
+          path: '/api/sessions/s7/messages?limit=500&offset=500',
+          handler: {
+            status: 200,
+            json: { object: 'list', session_id: 's7', data: page2, pagination: { limit: 500, offset: 500, order: 'oldest', returned: 2 } },
+          },
+        },
+      ]);
+      const api = new GatewayAPI(BASE, 'gw1');
+      const msgs = await api.getSessionMessages('s7');
+      expect(msgs).toHaveLength(502);
+      expect(msgs[0]!.id).toBe('m0');
+      expect(msgs[501]!.id).toBe('m501');
+      // Paging advanced by 500 and stopped on the short page.
+      expect(lastCall().url).toContain('offset=500');
+    });
+
+    it('getSessionMessages tolerates a missing data array (→ empty)', async () => {
+      await seedKey();
+      createFetchMock([
+        { path: '/api/sessions/s7/messages?limit=500&offset=0', handler: { status: 200, json: { object: 'list', data: null } } },
+      ]);
+      const api = new GatewayAPI(BASE, 'gw1');
+      await expect(api.getSessionMessages('s7')).resolves.toEqual([]);
     });
   });
 
@@ -286,9 +326,151 @@ describe('GatewayAPI (§4.2 P0 — endpoint matrix, GatewayError, session echo)'
     expect(lastCall().headers['Authorization']).toBe('Bearer test-key-123');
   });
 
-  it('baseUrl strips trailing slashes (constructor)', () => {
-    expect(new GatewayAPI(`${BASE}/`, 'gw1').baseUrl).toBe(BASE);
-    expect(new GatewayAPI(`${BASE}///`, 'gw1').baseUrl).toBe(BASE);
+    it('baseUrl strips trailing slashes (constructor)', () => {
+      expect(new GatewayAPI(`${BASE}/`, 'gw1').baseUrl).toBe(BASE);
+      expect(new GatewayAPI(`${BASE}///`, 'gw1').baseUrl).toBe(BASE);
+    });
+});
+
+// === Phase 2b — wrapped-response unwrapping + pin + jobs ===
+
+describe('GatewayAPI (Phase 2b — WRAPPED single-session responses)', () => {
+  beforeEach(async () => {
+    resetSecureStore();
+    resetMMKV();
+    await seedKey();
+    jest.clearAllMocks();
+  });
+
+  const wrapped = (session: Record<string, unknown>) =>
+    JSON.stringify({ object: 'hermes.session', session });
+
+  it('createSession unwraps {object:"hermes.session", session:...} to a bare row', async () => {
+    createFetchMock([
+      { path: '/api/sessions', handler: { status: 201, text: wrapped({ id: 's-new', title: 't', pinned: false }) } },
+    ]);
+    const api = new GatewayAPI(BASE, 'gw1');
+    const row = await api.createSession('t');
+    expect(row).toEqual({ id: 's-new', title: 't', pinned: false });
+    expect('session' in row).toBe(false);
+  });
+
+  it('getSession unwraps the wrapped single-get shape', async () => {
+    createFetchMock([
+      { path: '/api/sessions/s7', handler: { status: 200, text: wrapped({ id: 's7', title: 'x', pinned: true }) } },
+    ]);
+    const api = new GatewayAPI(BASE, 'gw1');
+    const row = await api.getSession('s7');
+    expect(row.id).toBe('s7');
+    expect(row.pinned).toBe(true);
+  });
+
+  it('forkSession unwraps the (assumed-wrapped) fork response — ⚠️ confirm at impl per §9a', async () => {
+    createFetchMock([
+      { path: '/api/sessions/s7/fork', handler: { status: 200, text: wrapped({ id: 's7-fork', parent_session_id: 's7' }) } },
+    ]);
+    const api = new GatewayAPI(BASE, 'gw1');
+    const row = await api.forkSession('s7');
+    expect(row).toEqual({ id: 's7-fork', parent_session_id: 's7' });
+  });
+
+  it('pinSession — PATCH /api/sessions/{id} {pinned:true} → wrapped response normalized to a bare row', async () => {
+    createFetchMock([
+      { path: '/api/sessions/s7', handler: { status: 200, text: wrapped({ id: 's7', pinned: true }) } },
+    ]);
+    const api = new GatewayAPI(BASE, 'gw1');
+    const row = await api.pinSession('s7', true);
+    expect(lastCall().method).toBe('PATCH');
+    expect(lastCall().url).toBe(`${BASE}/api/sessions/s7`);
+    expect(JSON.parse(lastCall().body)).toEqual({ pinned: true });
+    expect(row).toEqual({ id: 's7', pinned: true });
+  });
+
+  it('pinSession(false) sends {pinned:false} (combined pin+unarchive PATCH is server-verified)', async () => {
+    createFetchMock([
+      { path: '/api/sessions/s7', handler: { status: 200, text: wrapped({ id: 's7', pinned: false, archived: true }) } },
+    ]);
+    const api = new GatewayAPI(BASE, 'gw1');
+    const row = await api.pinSession('s7', false);
+    expect(JSON.parse(lastCall().body)).toEqual({ pinned: false });
+    expect(row.archived).toBe(true);
+  });
+});
+
+// === Phase 2b — Scheduled Jobs (read-only v1) ===
+
+function makeJob(overrides: Partial<JobRecord> = {}): JobRecord {
+  return {
+    id: 'job-1',
+    name: 'garmin-fetch',
+    prompt: 'do the thing',
+    skills: [],
+    skill: null,
+    model: null,
+    provider: null,
+    base_url: null,
+    script: null,
+    no_agent: false,
+    context_from: null,
+    schedule: { kind: 'cron', expr: '30 8 * * 0', display: 'Sometime Sundays @ 08:30' },
+    schedule_display: 'Sometime Sundays @ 08:30',
+    repeat: { times: null, completed: 0 },
+    enabled: true,
+    state: 'scheduled',
+    paused_at: null,
+    paused_reason: null,
+    created_at: '2026-10-03T08:00:00+02:00',
+    next_run_at: '2026-10-04T08:30:00+02:00',
+    last_run_at: null,
+    last_status: null,
+    last_error: null,
+    last_delivery_error: null,
+    last_failure: null,
+    failure_streak: 0,
+    deliver: 'local',
+    origin: { platform: 'api', chat_id: '', source_ip: '', peer_ip: '', user_agent: '' },
+    enabled_toolsets: null,
+    workdir: null,
+    latest_execution: null,
+    ...overrides,
+  };
+}
+
+describe('GatewayAPI (Phase 2b — jobs list + defensive error parse)', () => {
+  beforeEach(async () => {
+    resetSecureStore();
+    resetMMKV();
+    await seedKey();
+    jest.clearAllMocks();
+  });
+
+  it('listJobs GET /api/jobs → {jobs:[JobRecord]} passthrough', async () => {
+    createFetchMock([
+      { path: '/api/jobs', handler: { status: 200, json: { jobs: [makeJob()] } } },
+    ]);
+    const api = new GatewayAPI(BASE, 'gw1');
+    const resp = await api.listJobs();
+    expect(lastCall().method).toBe('GET');
+    expect(lastCall().url).toBe(`${BASE}/api/jobs`);
+    expect(resp.jobs).toHaveLength(1);
+    expect(resp.jobs[0]!.name).toBe('garmin-fetch');
+    expect(resp.jobs[0]!.next_run_at).toBe('2026-10-04T08:30:00+02:00');
+  });
+
+  it('plain {error: string} body parses (NOT the OpenAI envelope — jobs create path)', async () => {
+    createFetchMock([
+      { path: '/api/jobs', handler: { status: 500, text: '{"error":"internal"}' } },
+    ]);
+    const api = new GatewayAPI(BASE, 'gw1');
+    const err = await api.listJobs().then(() => null, (e: unknown) => e);
+    expect(err).toBeInstanceOf(GatewayError);
+
+    // "failed to find next date" — the wire-verified Feb-31 cron rejection
+    expect(extractErrorMessage('{"error":"failed to find next date"}')).toBe('failed to find next date');
+    // OpenAI-style envelope also parses
+    expect(extractErrorMessage('{"error":{"message":"boom"}}')).toBe('boom');
+    // non-JSON body passes through verbatim
+    expect(extractErrorMessage('plain text boom')).toBe('plain text boom');
   });
 });
 

@@ -143,12 +143,13 @@ export class GatewayAPI {
     return this.request<SessionListResponse>(`/api/sessions?${params}`);
   }
 
-  /** Create session (KR-7). */
+  /** Create session (KR-7). Single-session responses are WRAPPED (wire-verified): */
   async createSession(title?: string): Promise<SessionResponse> {
-    return this.request<SessionResponse>('/api/sessions', {
+    const resp = await this.request<{ object: string; session: SessionResponse }>('/api/sessions', {
       method: 'POST',
       body: JSON.stringify({ title }),
     });
+    return resp.session;
   }
 
   /** Rename session (KR-7). */
@@ -166,24 +167,93 @@ export class GatewayAPI {
     });
   }
 
-  /** Fork session (KR-7). */
+  /** Fork session (KR-7). Wrapped single-session response — unwrap like create/get. */
   async forkSession(sessionId: string): Promise<SessionResponse> {
-    return this.request<SessionResponse>(`/api/sessions/${sessionId}/fork`, {
-      method: 'POST',
-    });
+    const resp = await this.request<{ object: string; session: SessionResponse }>(
+      `/api/sessions/${sessionId}/fork`,
+      // The gateway rejects bodyless POSTs here with 400 Invalid JSON
+      // (wire-verified 2026-12-01) — send an empty object.
+      { method: 'POST', body: '{}' },
+    );
+    return resp.session;
   }
 
-  /** Get session details. */
+  /** Get session details. Single get is WRAPPED (wire-verified) — unwrap. */
   async getSession(sessionId: string): Promise<SessionResponse> {
-    return this.request<SessionResponse>(`/api/sessions/${sessionId}`);
+    const resp = await this.request<{ object: string; session: SessionResponse }>(
+      `/api/sessions/${sessionId}`,
+    );
+    return resp.session;
+  }
+
+  /**
+   * Pin/unpin a session (PR-3). Wire-verified route:
+   * PATCH /api/sessions/{id} with {pinned: bool} — returns the wrapped
+   * {object, session} shape like every other single-session mutation.
+   * Normalizes to a bare row.
+   */
+  async pinSession(sessionId: string, pinned: boolean): Promise<SessionResponse> {
+    const resp = await this.request<{ object: string; session: SessionResponse }>(
+      `/api/sessions/${sessionId}`,
+      { method: 'PATCH', body: JSON.stringify({ pinned }) },
+    );
+    return resp.session;
+  }
+
+  /**
+   * Archive/unarchive (wire-verified 2026-12-02: PATCH {archived} → 200).
+   * Archived sessions stay listed server-side but are hidden from the main
+   * list unless the Archived toggle is on (KR-9).
+   */
+  async setSessionArchived(sessionId: string, archived: boolean): Promise<SessionResponse> {
+    const resp = await this.request<{ object: string; session: SessionResponse }>(
+      `/api/sessions/${sessionId}`,
+      { method: 'PATCH', body: JSON.stringify({ archived }) },
+    );
+    return resp.session;
+  }
+
+  /**
+   * GET /api/jobs — Scheduled Jobs (Phase 2b, read-only v1).
+   * Job create failures use a plain {error: string} body (NOT the OpenAI-style
+   * envelope) — parse defensively at call sites if create lands later.
+   */
+  async listJobs(): Promise<JobsListResponse> {
+    return this.request<JobsListResponse>('/api/jobs');
   }
 
   /** Get session transcript (KR-18, Phase 3 uses for offline cache). */
   async getSessionMessages(sessionId: string): Promise<SessionMessage[]> {
-    // ⚠️ Wrapper shape unverified: smoke test #4 confirmed token_count per
-    // message but not whether the response is a bare array or {data:[…]}.
-    // Confirm at impl time per §9a and unwrap here — callers see bare array.
-    return this.request<SessionMessage[]>(`/api/sessions/${sessionId}/messages`);
+    // Wire-verified (2026-11-29, re-verified): the messages endpoint paginates.
+    //   No params          → order:'latest'  = the latest 500, sorted OLDEST-FIRST
+    //   ?limit&offset&…    → order:'oldest'  = stable offset paging, oldest-first
+    // (An earlier note claimed newest-first — that misread a single probe.)
+    // Desktop parity = the FULL transcript chronologically, so page with
+    // explicit limit+offset until the page comes back short. Callers render
+    // oldest → newest directly (non-inverted FlashList).
+    const PAGE = 500;
+    const MAX_PAGES = 20; // runaway guard: 10k messages
+    const out: SessionMessage[] = [];
+    for (let offset = 0, page = 0; page < MAX_PAGES; offset += PAGE, page++) {
+      const resp = await this.request<{ data?: SessionMessage[] }>(
+        `/api/sessions/${sessionId}/messages?limit=${PAGE}&offset=${offset}`,
+      );
+      const batch = resp.data ?? [];
+      out.push(...batch);
+      if (batch.length < PAGE) break;
+    }
+    return out;
+  }
+
+  /**
+   * Tail-refresh for a session that's already hydrated: one request, the
+   * gateway's default window (no params → order:'latest' = the latest 500,
+   * returned oldest-first). Callers merge by id — see chat store
+   * mergeMessages. Cheaper than the full paged fetch for polling.
+   */
+  async getSessionMessagesTail(sessionId: string): Promise<SessionMessage[]> {
+    const resp = await this.request<{ data?: SessionMessage[] }>(`/api/sessions/${sessionId}/messages`);
+    return resp.data ?? [];
   }
 
   // === Runs (Phase 3 — KR-10, KR-11, KR-14) ===
@@ -253,6 +323,7 @@ export class GatewayAPI {
   async stopRun(runId: string): Promise<{ status: string }> {
     return this.request(`/v1/runs/${runId}/stop`, {
       method: 'POST',
+      body: '{}', // belt-and-braces: the gateway 400s some bodyless POSTs
     });
   }
 
@@ -337,12 +408,16 @@ export interface SessionResponse {
   started_at: number;
   ended_at: number | null;
   end_reason: string | null;
-  last_active: number;               // derived from last_activity_at — sync watermark
+  // ⚠️ Wire quirk (verified 2026-12-02): the LIST endpoint computes
+  // last_active, but the DETAIL endpoint (GET /api/sessions/:id) omits it —
+  // treat as possibly-absent and prefer the list-synced row for display.
+  last_active: number;
   parent_session_id: string | null;
   pinned: boolean;
   archived: boolean;
   hidden: boolean;
-  preview: string;                   // last-message preview
+  // Same detail-endpoint omission: list-only field.
+  preview?: string;
   user_id: string;
 }
 
@@ -352,6 +427,59 @@ export interface SessionListResponse {
   limit: number;
   offset: number;
   has_more: boolean;
+}
+
+// === Scheduled Jobs (Phase 2b — read-only v1, wire-verified v0.21.5) ===
+
+export interface JobSchedule {
+  kind: string;      // "cron" observed; other kinds (interval?) unverified
+  expr: string;      // cron expression
+  display: string;   // human-readable echo of expr
+}
+
+export interface JobRecord {
+  id: string;
+  name: string;
+  prompt: string;
+  skills: string[];
+  skill: string | null;
+  model: string | null;
+  provider: string | null;
+  base_url: string | null;
+  script: string | null;
+  no_agent: boolean;
+  context_from: string | null;
+  schedule: JobSchedule;
+  schedule_display: string;
+  repeat: { times: number | null; completed: number };
+  enabled: boolean;
+  state: string;                 // "scheduled" observed
+  paused_at: string | null;
+  paused_reason: string | null;
+  created_at: string;            // ISO with tz offset
+  next_run_at: string | null;    // ISO — display field for the UI
+  last_run_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
+  last_delivery_error: string | null;
+  last_failure: string | null;
+  failure_streak: number;
+  deliver: string;               // "local" observed
+  origin: {
+    platform: string;
+    chat_id: string;
+    source_ip: string;
+    peer_ip: string;
+    user_agent: string;
+  };
+  enabled_toolsets: string[] | null;
+  workdir: string | null;
+  latest_execution: unknown | null;
+}
+
+/** GET /api/jobs response (wire-verified). */
+export interface JobsListResponse {
+  jobs: JobRecord[];
 }
 
 export interface SessionMessage {
@@ -371,6 +499,10 @@ export interface HealthResponse {
 
 /** GET /v1/capabilities — full feature matrix (wire-verified smoke test #3). */
 export interface CapabilitiesResponse {
+  // v0.21.5+ multiplex gateway nests all flags under `features`; pre-0.21.5
+  // gateways (and older docs) expose them flat. parseCapabilities tolerates
+  // both via `features ?? resp`.
+  features?: CapabilitiesResponse;
   run_submission: boolean;
   run_status: boolean;
   run_events_sse: boolean;
@@ -390,7 +522,7 @@ export interface CapabilitiesResponse {
   memory_write_api: boolean;     // false
   audio_api: boolean;            // false
   realtime_voice: boolean;       // false — voice cut from v1 confirmed
-  [key: string]: boolean;        // forward-compatible
+  [key: string]: boolean | CapabilitiesResponse | undefined; // forward-compatible (features is an object)
 }
 
 /**
@@ -416,4 +548,23 @@ export class GatewayError extends Error {
   constructor(public status: number, public body: string) {
     super(`Gateway error ${status}: ${body}`);
   }
+}
+
+/**
+ * Defensively extract a human message from an error body (wire-verified:
+ * some routes — jobs create in particular — 400 with a plain
+ * {error: "failed to find next date"}, NOT the OpenAI-style
+ * {error: {message, ...}} envelope other endpoints use).
+ */
+export function extractErrorMessage(body: string): string {
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown; message?: unknown };
+    if (typeof parsed.error === 'string') return parsed.error;
+    if (typeof parsed.message === 'string') return parsed.message;
+    const nested = parsed.error as { message?: unknown } | null;
+    if (nested && typeof nested.message === 'string') return nested.message;
+  } catch {
+    // fall through: non-JSON body
+  }
+  return body;
 }

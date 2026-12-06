@@ -1,6 +1,7 @@
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo } from 'react';
 import { useForegroundProbe } from '@/hooks/useForegroundProbe';
 import { LiveChatHeader } from '@/components/ChatHeader';
@@ -12,20 +13,16 @@ import PairingScreen from './PairingScreen';
 import SessionsScreen from './SessionsScreen';
 import AnalyticsScreen from './AnalyticsScreen';
 import SettingsScreen from './SettingsScreen';
+import AppearanceScreen from './settings/AppearanceScreen';
+import GatewayScreen from './settings/GatewayScreen';
 
-// Stack types
-export type RootStackParamList = {
-  Pairing: undefined;
-  Main: undefined;
-  Chat: { sessionId: string; gatewayId: string };
-  SessionDetail: { sessionId: string; gatewayId: string };
-};
+// Stack types live in navigation-types.ts (re-exported) so screens can import
+// the TYPE without a runtime import chain into this file (victory-native ESM).
+// Stack reset actions live in navigation-actions.ts - screens VALUE-import
+// from there, never from here (same Jest-CJS reason).
+import type { RootStackParamList, MainTabParamList } from './navigation-types';
 
-export type MainTabParamList = {
-  Sessions: undefined;
-  Analytics: undefined;  // Phase 5
-  Settings: undefined;   // Phase 6 (or v1.1)
-};
+export type { RootStackParamList, MainTabParamList } from './navigation-types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -53,38 +50,77 @@ export function RootNavigator() {
 
   return (
     <NavigationContainer theme={navTheme}>
-      <Stack.Navigator>
-        {!hasGateway ? (
-          <Stack.Screen name="Pairing" component={PairingScreen} />
-        ) : (
-          <>
-            <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
-            <Stack.Screen
-              name="Chat"
-              component={ChatScreen}
-              options={({ route }) => ({
-                // Phase 5 §5.5: per-session cost in the chat header (KR-19)
-                headerTitle: () => <LiveChatHeader sessionId={(route.params as { sessionId: string }).sessionId} />,
-              })}
-            />
-            <Stack.Screen
-              name="SessionDetail"
-              component={SessionDetailScreen}
-              options={{ title: 'Session Detail' }}
-            />
-          </>
-        )}
+      <Stack.Navigator
+        // All screens stay registered; the entry point is the only thing
+        // gating on pairing state. Pairing navigates home via goHome() reset -
+        // so back-gesture never resurrects a stale Pairing route behind Main.
+        initialRouteName={hasGateway ? 'Main' : 'Pairing'}
+      >
+        <Stack.Screen name="Pairing" component={PairingScreen} />
+        <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
+        <Stack.Screen
+          name="Chat"
+          component={ChatScreen}
+          options={({ route }) => ({
+            // Phase 5 S5.5: per-session cost in the chat header (KR-19)
+            headerTitle: () => (
+              <LiveChatHeader
+                sessionId={(route.params as { sessionId: string }).sessionId}
+                gatewayId={(route.params as { gatewayId: string }).gatewayId}
+              />
+            ),
+          })}
+        />
+        <Stack.Screen
+          name="SessionDetail"
+          component={SessionDetailScreen}
+          options={{ title: 'Session Detail' }}
+        />
+        {/* Settings sub-pages — pushed over Main so the tab bar stays put.
+            headerShown: false — they render the shared ScreenHeader (with
+            back chevron); the native header would double-stack a title. */}
+        <Stack.Screen name="SettingsAppearance" component={AppearanceScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="SettingsGateway" component={GatewayScreen} options={{ headerShown: false }} />
       </Stack.Navigator>
     </NavigationContainer>
   );
 }
 
 function MainTabs() {
+  const { tokens } = useTheme();
+  type IonName = React.ComponentProps<typeof Ionicons>['name'];
+  const tabIcon = (active: IonName, inactive: IonName) =>
+    function TabIcon({ focused, color, size }: { focused: boolean; color: string; size: number }) {
+      return <Ionicons name={focused ? active : inactive} size={size} color={color} />;
+    };
+
   return (
-    <Tab.Navigator>
-      <Tab.Screen name="Sessions" component={SessionsScreen} />
-      <Tab.Screen name="Analytics" component={AnalyticsScreen} />
-      <Tab.Screen name="Settings" component={SettingsScreen} />
+    <Tab.Navigator
+      screenOptions={{
+        // Inactive tint = theme muted; active tint = theme accent (set via
+        // tabBarActiveTintColor below). Outline glyph when inactive, filled
+        // when active.
+        tabBarActiveTintColor: tokens.accent,
+        tabBarInactiveTintColor: tokens.muted,
+        tabBarStyle: { backgroundColor: tokens.card, borderTopColor: tokens.border },
+        headerShown: false,
+      }}
+    >
+      <Tab.Screen
+        name="Sessions"
+        component={SessionsScreen}
+        options={{ tabBarIcon: tabIcon('chatbubbles', 'chatbubbles-outline') }}
+      />
+      <Tab.Screen
+        name="Analytics"
+        component={AnalyticsScreen}
+        options={{ tabBarIcon: tabIcon('bar-chart', 'bar-chart-outline') }}
+      />
+      <Tab.Screen
+        name="Settings"
+        component={SettingsScreen}
+        options={{ tabBarIcon: tabIcon('settings', 'settings-outline') }}
+      />
     </Tab.Navigator>
   );
 }
